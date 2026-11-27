@@ -3,7 +3,12 @@ from pathlib import Path
 
 import yaml
 
-from RegionDefinition import RegionDefinition
+from RegionDefinition import (
+    NOISE_INDICATORS,
+    NOISE_SOURCE_TYPES,
+    NoiseSourceConfig,
+    RegionDefinition,
+)
 
 REGIONS_DIR = Path(__file__).resolve().parent.parent / "data" / "regions"
 
@@ -69,4 +74,62 @@ class RegionStorage:
             display_name=display_name.strip(),
             osm_relation_id=relation_id,
             bbox=bbox,
+            noise=RegionStorage._parse_noise(key, data.get("noise")),
         )
+
+    @staticmethod
+    def _parse_noise(key: str, noise_data: object) -> tuple[NoiseSourceConfig, ...]:
+        if noise_data is None:
+            return ()
+        if not isinstance(noise_data, list):
+            raise ValueError(f"'noise' für '{key}' muss eine Liste von Quellen sein.")
+
+        sources = []
+        for index, entry in enumerate(noise_data):
+            where = f"noise[{index}] für '{key}'"
+            if not isinstance(entry, dict):
+                raise ValueError(f"{where} muss ein Objekt sein.")
+
+            def text(name: str, required: bool = False) -> str | None:
+                value = entry.get(name)
+                if value is None and not required:
+                    return None
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{where}: '{name}' muss ein nicht-leerer Text sein.")
+                return value.strip()
+
+            indicator = text("indicator", required=True).lower()
+            if indicator not in NOISE_INDICATORS:
+                raise ValueError(f"{where}: indicator muss einer von {NOISE_INDICATORS} sein.")
+
+            source_type = text("type", required=True).lower()
+            if source_type not in NOISE_SOURCE_TYPES:
+                raise ValueError(f"{where}: type muss einer von {NOISE_SOURCE_TYPES} sein.")
+
+            url, layer, path = text("url"), text("layer"), text("path")
+            if source_type == "wfs" and (url is None or layer is None):
+                raise ValueError(f"{where}: eine WFS-Quelle benötigt 'url' und 'layer'.")
+            if source_type == "file" and path is None:
+                raise ValueError(f"{where}: eine Datei-Quelle benötigt 'path'.")
+
+            value_map_data = entry.get("value_map") or {}
+            if not isinstance(value_map_data, dict) or not all(
+                isinstance(level, (int, float)) and not isinstance(level, bool)
+                for level in value_map_data.values()
+            ):
+                raise ValueError(f"{where}: value_map muss Klassen auf dB-Werte abbilden.")
+
+            sources.append(NoiseSourceConfig(
+                indicator=indicator,
+                type=source_type,
+                value_field=text("value_field", required=True),
+                url=url,
+                layer=layer,
+                path=path,
+                crs=text("crs") or "EPSG:25832",
+                cql_filter=text("cql_filter"),
+                geometry_field=text("geometry_field"),
+                value_map=tuple((str(code), float(level)) for code, level in value_map_data.items()),
+                attribution=text("attribution"),
+            ))
+        return tuple(sources)

@@ -9,11 +9,14 @@ from DataOutput.PrintOutput import PrintOutput
 from DataOutput.StreetPlot import StreetPlot
 from CrashStatistic.CrashClassification import CrashClassification
 from DataRetrieval.CrashDataRetrieval import CrashDataRetrieval
+from DataRetrieval.NoiseDataRetrieval import NoiseDataRetrieval, NoiseLayer
 from DataRetrieval.RegionBoundaryRetrieval import RegionBoundaryRetrieval
 from DataRetrieval.SegmentRetrieval import SegmentRetrieval
 from DataRetrieval.SpecificBuildingRetrieval import SpecificBuildingRetrieval
 from DataRetrieval.ZebraCrossingRetrieval import ZebraCrossingRetrieval
+from NoiseAnnotation import NoiseAnnotation
 from PotentialCalculation.GapPotential import Tempo50GapPotential
+from PotentialCalculation.NoisePotential import NoisePotential
 from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
 from PotentialCalculation.ProximityPotential import ProximityPotential
 from PotentialCalculation.ZebraPotential import ZebraPotential
@@ -73,6 +76,7 @@ class RetrievedData:
     zebras: gpd.GeoDataFrame
     buildings: dict[str, gpd.GeoDataFrame]
     crashes: dict[int, gpd.GeoDataFrame] | None = None
+    noise: dict[str, NoiseLayer] | None = None
 
 
 @dataclass
@@ -110,6 +114,28 @@ def retrieve_crashes(
         return None
 
 
+def retrieve_noise(region: RegionDefinition) -> dict[str, NoiseLayer] | None:
+    """
+    Fetch the strategic noise maps configured for the region (``noise:`` in
+    its YAML). Regions without configuration and failures skip the noise
+    criterion.
+    """
+    if not region.noise:
+        print("No noise sources configured for this region, noise criterion skipped")
+        return None
+    try:
+        region_polygon = RegionBoundaryRetrieval().fetch_region_polygon(region)
+        return NoiseDataRetrieval().fetch_for_region(region, region_polygon)
+    except Exception as exc:
+        print(f"WARNING: Noise criterion skipped, noise data not available: {exc}")
+        return None
+
+
+def annotate_noise(data: RetrievedData) -> None:
+    """Add the noise exposure columns (noise_<indicator>_*) to the street segments."""
+    data.streets = NoiseAnnotation.annotate(data.streets, data.noise)
+
+
 def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationResult]:
     """Run each potential calculation against the retrieved GeoDataFrames."""
     results = {
@@ -130,6 +156,11 @@ def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationRe
     results["gap"] = Tempo50GapPotential.find_all_tempo_50_gaps(
         gdf=data.streets
     )
+
+    if data.noise:
+        results["noise"] = NoisePotential.find_tempo50_segments_with_high_noise(
+            streets_gdf=data.streets
+        )
     return results
 
 
@@ -181,6 +212,8 @@ def export_results(
     PrintOutput.print_streets(annotated.potential_streets)
     if crashes is not None:
         PrintOutput.print_crash_summary(crashes)
+    if data.noise:
+        PrintOutput.print_noise_summary(annotated.streets, data.noise)
     GeoJsonCreator.create_geojson_layer_files(
         folder_name=region_name,
         streets_with_potential=annotated.potential_streets,
@@ -188,7 +221,8 @@ def export_results(
         zebra_gdf=data.zebras,
         building_data=data.buildings,
         output_root=export_root,
-        crash_data=crashes
+        crash_data=crashes,
+        noise_data=data.noise
     )
 
     if render_plots:
@@ -208,7 +242,8 @@ def run_potential_calculation(
     render_plots: bool = True,
     show_plot: bool = True,
     include_crashes: bool = True,
-    crash_years: int = 3
+    crash_years: int = 3,
+    include_noise: bool = True
 ) -> dict[str, PotentialCalculationResult]:
     """Orchestrate retrieval, calculation, annotation, and export stages."""
     print(f"Calculating potential for: {region_name}")
@@ -220,6 +255,11 @@ def run_potential_calculation(
     if include_crashes:
         print("Retrieving crash data ...")
         data.crashes = retrieve_crashes(region, crash_years)
+
+    if include_noise:
+        print("Retrieving noise data ...")
+        data.noise = retrieve_noise(region)
+        annotate_noise(data)
 
     if render_plots:
         StreetPlot.plot_map(streets_gdf=data.streets, zebra_gdf=data.zebras)

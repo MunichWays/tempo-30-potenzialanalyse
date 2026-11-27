@@ -2,6 +2,8 @@
 import pandas as pd
 from geopandas import gpd
 
+from PotentialCalculation.NoisePotential import NOISE_THRESHOLDS_DB
+
 class PrintOutput:
     def print_streets(streets_with_potential):
         streets_with_potential = streets_with_potential.to_crs("EPSG:25832").copy()  # proper length calc
@@ -41,3 +43,18 @@ class PrintOutput:
                 "Anzahl": classes.value_counts(dropna=False),
                 "Anteil %": (classes.value_counts(normalize=True, dropna=False) * 100).round(2),
             }).to_string())
+
+    def print_noise_summary(streets, noise_layers):
+        streets_m = streets.to_crs("EPSG:25832")
+        length_km = streets_m.geometry.length / 1000
+        for indicator, layer in noise_layers.items():
+            maximum = streets_m.get(f"noise_{indicator}_max")
+            if maximum is None:
+                continue
+            threshold = NOISE_THRESHOLDS_DB[indicator]
+            loud = maximum >= threshold
+            print(
+                f"\nNoise {indicator} ({layer.kind} data, {len(layer.features):,} features): "
+                f"{maximum.notna().sum():,} segments with data, "
+                f"{loud.sum():,} segments / {length_km[loud].sum():.1f} km >= {threshold:g} dB(A)"
+            )

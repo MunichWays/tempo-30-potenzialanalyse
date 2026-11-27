@@ -5,3 +5,26 @@ bbox:
   - 13.088
   - 52.675
   - 13.761
+
+# Strategische Lärmkarten 2022 (Umweltatlas Berlin): Fassadenpegel nur aus
+# dem Straßenverkehr (str_den / str_n). Der Server filtert auf die Schwellen
+# aus NoisePotential.NOISE_THRESHOLDS_DB, sonst wären es ~3,8 Mio. Punkte.
+noise:
+  - indicator: lden
+    type: wfs
+    url: https://gdi.berlin.de/services/wfs/ua_stratlaerm_2022
+    layer: ua_stratlaerm_2022:aa_fp_gesamt2022
+    value_field: str_den
+    geometry_field: geom
+    crs: EPSG:25833
+    cql_filter: str_den >= 65
+    attribution: "Umweltatlas Berlin, Strategische Lärmkarten 2022, Datenlizenz Deutschland – Zero – Version 2.0"
+  - indicator: lnight
+    type: wfs
+    url: https://gdi.berlin.de/services/wfs/ua_stratlaerm_2022
+    layer: ua_stratlaerm_2022:aa_fp_gesamt2022
+    value_field: str_n
+    geometry_field: geom
+    crs: EPSG:25833
+    cql_filter: str_n >= 55
+    attribution: "Umweltatlas Berlin, Strategische Lärmkarten 2022, Datenlizenz Deutschland – Zero – Version 2.0"

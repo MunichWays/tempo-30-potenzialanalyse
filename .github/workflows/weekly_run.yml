@@ -36,6 +36,14 @@ jobs:
           restore-keys: |
             unfallatlas-
 
+      - name: Cache noise map downloads
+        uses: actions/cache@v4
+        with:
+          path: noise_cache
+          key: noise-${{ steps.cache-month.outputs.month }}
+          restore-keys: |
+            noise-
+
       - name: Run src/main.py
         run: |
           python src/main.py
