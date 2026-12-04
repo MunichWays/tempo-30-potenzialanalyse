@@ -229,7 +229,8 @@ def export_results(
         StreetPlot.plot_map(
             streets_gdf=annotated.streets,
             zebra_gdf=data.zebras,
-            bdg_data=data.buildings
+            bdg_data=data.buildings,
+            noise_data=data.noise
         )
         if show_plot:
             plt.show()
@@ -260,9 +261,6 @@ def run_potential_calculation(
         print("Retrieving noise data ...")
         data.noise = retrieve_noise(region)
         annotate_noise(data)
-
-    if render_plots:
-        StreetPlot.plot_map(streets_gdf=data.streets, zebra_gdf=data.zebras)
 
     print("Calculating potential ...")
     results = calculate_potential(data)
