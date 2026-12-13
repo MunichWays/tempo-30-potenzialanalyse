@@ -10,3 +10,5 @@ GEOJSON_EXPORT/
 overpass_cache/
 # Unfallatlas download cache
 unfallatlas_cache/
+# Noise map download cache
+noise_cache/

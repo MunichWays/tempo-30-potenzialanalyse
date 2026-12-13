@@ -1,4 +1,4 @@
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 
 from typing import Dict
 from collections import defaultdict
@@ -11,6 +11,8 @@ class SpeedAnnotationUpdater:
             feature_annotation = "T30_Potenzial_Zebrastreifen"
         elif key == "gap":
             feature_annotation = "T30_Potenzial_Luecke"
+        elif key == "noise":
+            feature_annotation = "T30_Potenzial_Laerm"
         elif key in building_configs.keys():
             feature_annotation = building_configs[key]["speed_annotation"]
         else:

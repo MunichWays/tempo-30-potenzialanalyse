@@ -17,10 +17,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Unfallstatistik nicht erzeugen",
     )
+    parser.add_argument(
+        "--no-noise",
+        action="store_true",
+        help="Lärmbelastung nicht auswerten",
+    )
     args = parser.parse_args()
 
     run_potential_calculation(
         args.region,
         include_crashes=not args.no_crashes,
         crash_years=args.crash_years,
+        include_noise=not args.no_noise,
     )

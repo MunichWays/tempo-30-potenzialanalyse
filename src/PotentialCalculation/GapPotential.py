@@ -9,7 +9,7 @@ import shapely
 from pyproj import Transformer
 from tqdm import tqdm
 
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 
 # create once (cheap but still better than recreating every call)
 _TRANSFORMER_3857_TO_4326 = Transformer.from_crs(

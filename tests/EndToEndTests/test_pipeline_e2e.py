@@ -17,14 +17,18 @@ import json
 import os
 import tempfile
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest.mock import patch
 
-from shapely.geometry import Point, shape
+import geopandas as gpd
+from shapely.geometry import Point, box, shape
 
 from DataRetrieval.OSMDataCache import OSMDataCache
 from PotentialCalculationPipeline import BUILDING_CONFIGS, run_potential_calculation
+from Model.NoiseSourceConfig import NoiseSourceConfig
+from NoiseSourceStorage import NoiseSourceStorage
+from RegionStorage import RegionStorage
 
 from tests.unfallatlas_mock import UnfallatlasServerMock
 
@@ -40,6 +44,7 @@ ELDERLY_HOME_POTENTIAL = "Potenzial durch Seniorenwohnheim"
 PLAYGROUND_POTENTIAL = "Potenzial durch Spielplatz"
 DISABILITY_FACILITY_POTENTIAL = "Potenzial durch Behinderteneinrichtung"
 MULTIFACTOR_POTENTIAL = "Potenzial durch mehrere Faktoren"
+NOISE_POTENTIAL = "Potenzial durch Lärmbelastung"
 
 
 # ----------------------------------------------------------------------
@@ -90,6 +95,7 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         self.world = OverpassWorld(BUILDING_CONFIGS)
         self.unfallatlas = UnfallatlasServerMock(years=[2023, 2024, 2025])
         self._street_count = 0
+        self._noise_bands = []      # (level_db, WGS84 polygon) of the Lden contour file
         self._add_unrelated_background()
 
     # ------------------------------------------------------------------
@@ -144,6 +150,33 @@ class PipelineEndToEndTestCase(unittest.TestCase):
     def a_disability_facility_next_to(self, street: Street) -> Source:
         return self._building_next_to(street, "disability_facilities", "Lebenshilfe Werkstatt Test")
 
+    def a_noise_band_along(self, street: Street, level_db: float):
+        """An Lden contour band covering the whole street (from the region's noise map file)."""
+        south_west = offset(*street.start, east_m=-10, north_m=-20)
+        north_east = offset(*street.end, east_m=10, north_m=20)
+        self._noise_bands.append((level_db, box(*south_west, *north_east)))
+
+    def houses_next_to(self, street: Street, count: int = 2):
+        """Residential buildings along the north side of the street, 10-18 m from its centre line."""
+        for _ in range(count):
+            self.world.add_residential_building(
+                offset(*street.start, east_m=street.next_free_spot(), north_m=14), size_m=8
+            )
+
+    def _noise_sources(self) -> tuple[NoiseSourceConfig, ...]:
+        if not self._noise_bands:
+            return ()
+        path = self.tmp_dir / "lden_contours.gpkg"
+        gpd.GeoDataFrame(
+            {"band": [f"{level:g}-{level + 5:g}" for level, _ in self._noise_bands]},
+            geometry=[polygon for _, polygon in self._noise_bands],
+            crs="EPSG:4326",
+        ).to_file(path, driver="GPKG")
+        return (NoiseSourceConfig(
+            indicator="lden", type="file", path=str(path), value_field="band",
+            attribution="Testlärmkarte",
+        ),)
+
     def _building_next_to(self, street: Street, layer: str, name, size_m=None) -> Source:
         north_m = DISTANCE_TO_STREET_M + (size_m / 2 if size_m else 0)
         position = offset(*street.start, east_m=street.next_free_spot(), north_m=north_m)
@@ -180,13 +213,23 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         overpass = OverpassApiMock(self.world, expected_region_filter=REGION_BBOX_FILTER)
         export_root = self.tmp_dir / "GEOJSON_EXPORT"
 
+        # The region references the noise map file of the scenario (if any)
+        noise_sources = self._noise_sources()
+        get_region = RegionStorage.get
+        source_names = ("e2e_laermkarte",) if noise_sources else ()
+        expected_noise_layers = ["noise_lden"] if noise_sources else []
+
         cwd = os.getcwd()
         os.chdir(self.tmp_dir)  # any accidental cache dir ends up in the temp dir
         self.addCleanup(os.chdir, cwd)
 
         with patch("requests.post", side_effect=overpass) as post,              patch("requests.get", side_effect=self.unfallatlas), \
              patch.object(OSMDataCache, "load_file_from_cache", return_value=None) as load_cache, \
-             patch.object(OSMDataCache, "store_data") as store_cache, \
+             patch.object(OSMDataCache, "store_data") as store_cache,              patch.object(
+                 RegionStorage, "get",
+                 side_effect=lambda name: replace(get_region(name), noise_sources=source_names),
+             ), \
+             patch.object(NoiseSourceStorage, "get", return_value=noise_sources), \
              contextlib.redirect_stdout(io.StringIO()), \
              contextlib.redirect_stderr(io.StringIO()):
             run_potential_calculation(
@@ -196,12 +239,13 @@ class PipelineEndToEndTestCase(unittest.TestCase):
                 show_plot=False,
             )
 
-        # Every data set must come from the (mocked) API, never from the cache
-        number_of_datasets = 2 + len(BUILDING_CONFIGS)
-        self.assertCountEqual(
-            overpass.requested,
-            [OverpassWorld.STREETS, OverpassWorld.ZEBRAS, *BUILDING_CONFIGS.keys()],
-        )
+        # Every data set must come from the (mocked) API, never from the cache.
+        # Residential buildings are only needed to read area-based noise maps.
+        expected_datasets = [OverpassWorld.STREETS, OverpassWorld.ZEBRAS, *BUILDING_CONFIGS.keys()]
+        if noise_sources:
+            expected_datasets.append(OverpassWorld.RESIDENTIAL)
+        number_of_datasets = len(expected_datasets)
+        self.assertCountEqual(overpass.requested, expected_datasets)
         self.assertEqual(post.call_count, number_of_datasets)
         self.assertEqual(load_cache.call_count, number_of_datasets)
         # Fetched data is handed to the (patched) cache but never written to disk
@@ -222,7 +266,8 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         )
         self.assertCountEqual(
             self.geojson.keys() - self.crash_layers.keys(),
-            ["potential_streets", "streets_and_limit", "zebra", *BUILDING_CONFIGS.keys()],
+            ["potential_streets", "streets_and_limit", "zebra", *BUILDING_CONFIGS.keys(),
+             *expected_noise_layers],
         )
         # Unfallatlas zips are cached in the working directory, never next to the sources
         self.assertTrue(any((self.tmp_dir / "unfallatlas_cache").glob("*.zip")))
@@ -499,3 +544,75 @@ class CrashStatisticTests(PipelineEndToEndTestCase):
             self.assertEqual(
                 [f["properties"]["UJAHR"] for f in layer["features"]], [name.removeprefix("crashes_")]
             )
+
+
+class NoisePotentialTests(PipelineEndToEndTestCase):
+    """Noise maps count where residential buildings are loud, not on the carriageway."""
+
+    def test_loud_street_with_houses_gives_noise_potential(self):
+        loud_street = self.a_tempo50_street(name="Laute Straße")
+        self.a_noise_band_along(loud_street, 70)
+        self.houses_next_to(loud_street)
+        quiet_street = self.a_tempo50_street(name="Leisere Straße")
+        self.a_noise_band_along(quiet_street, 60)
+        self.houses_next_to(quiet_street)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({loud_street: NOISE_POTENTIAL})
+        streets = {
+            f["properties"]["osm_id"]: f["properties"]
+            for f in self.geojson["streets_and_limit"]["features"]
+        }
+        self.assertEqual(streets[loud_street.osm_id]["noise_lden_max"], 70)
+        self.assertEqual(streets[loud_street.osm_id]["noise_lden_loud_buildings"], 2)
+        self.assertEqual(streets[quiet_street.osm_id]["noise_lden_max"], 60)
+        self.assertEqual(streets[quiet_street.osm_id]["noise_lden_loud_buildings"], 0)
+        self.assertEqual(
+            sorted(f["properties"]["level_db"] for f in self.geojson["noise_lden"]["features"]),
+            [60, 70],
+        )
+        self.assertEqual(self.geojson["noise_lden"]["attribution"], "Testlärmkarte")
+
+    def test_loud_street_without_houses_gives_no_potential(self):
+        street = self.a_tempo50_street(name="Ausfallstraße")
+        self.a_noise_band_along(street, 75)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({})
+        properties = next(
+            f["properties"] for f in self.geojson["streets_and_limit"]["features"]
+            if f["properties"]["osm_id"] == street.osm_id
+        )
+        self.assertNotIn("noise_lden_max", properties)
+
+    def test_a_single_loud_house_is_not_enough(self):
+        street = self.a_tempo50_street()
+        self.a_noise_band_along(street, 70)
+        self.houses_next_to(street, count=1)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({})
+
+    def test_noise_and_school_give_multifactor_potential(self):
+        street = self.a_tempo50_street()
+        self.a_noise_band_along(street, 75)
+        self.houses_next_to(street)
+        school = self.a_school_next_to(street)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({street: MULTIFACTOR_POTENTIAL})
+        self.assert_marked_as_source(school)
+
+    def test_regions_without_noise_maps_have_no_noise_columns(self):
+        street = self.a_tempo50_street()
+        self.houses_next_to(street)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({})
+        properties = self.geojson["streets_and_limit"]["features"][0]["properties"]
+        self.assertFalse(any(key.startswith("noise_") for key in properties))

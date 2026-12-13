@@ -1,7 +1,7 @@
 from typing import List
 import geopandas as gpd
 
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 
 
 class ProximityPotential:

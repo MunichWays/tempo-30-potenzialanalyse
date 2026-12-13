@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 import json
 
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 class OSMDataCache:
     def __init__(self, datatype, cache_dir: str = "./overpass_cache"):

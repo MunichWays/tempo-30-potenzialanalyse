@@ -3,7 +3,8 @@ from pathlib import Path
 
 import yaml
 
-from RegionDefinition import RegionDefinition
+from NoiseSourceStorage import NoiseSourceStorage
+from Model.RegionDefinition import RegionDefinition
 
 REGIONS_DIR = Path(__file__).resolve().parent.parent / "data" / "regions"
 
@@ -69,4 +70,23 @@ class RegionStorage:
             display_name=display_name.strip(),
             osm_relation_id=relation_id,
             bbox=bbox,
+            noise_sources=RegionStorage._parse_noise_sources(key, data.get("noise")),
         )
+
+    @staticmethod
+    def _parse_noise_sources(key: str, noise_data: object) -> tuple[str, ...]:
+        """``noise:`` names one source definition or a list of them (data/non_osm_sources/noise/)."""
+        if noise_data is None:
+            return ()
+        names = [noise_data] if isinstance(noise_data, str) else noise_data
+        if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() for name in names):
+            raise ValueError(f"'noise' für '{key}' muss der Name einer Lärmquelle oder eine Liste davon sein.")
+
+        names = tuple(name.strip() for name in names)
+        for name in names:
+            if not NoiseSourceStorage.exists(name):
+                raise ValueError(
+                    f"Unbekannte Lärmquelle '{name}' für '{key}'. "
+                    f"Verfügbar: {', '.join(NoiseSourceStorage.available())}"
+                )
+        return names

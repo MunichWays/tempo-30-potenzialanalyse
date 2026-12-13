@@ -1,5 +1,5 @@
 
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 class OverpassQueryCreation:
     def build_query(

@@ -8,7 +8,7 @@ from typing import Tuple, Optional, List, Dict
 
 from shapely.geometry import Point, LineString, Polygon
 
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 from DataRetrieval.OSMDataCache import OSMDataCache
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from DataOutput.PlaygroundConsolidation import PlaygroundConsolidation
 from DataRetrieval.CrashDataRetrieval import SOURCE_ATTRIBUTION
+from Model.NoiseLayer import POLYGON, NoiseLayer
 
 class GeoJsonCreator:
     def create_geojson_layer_files(
@@ -16,7 +17,8 @@ class GeoJsonCreator:
         zebra_gdf,
         building_data,
         output_root: Path = Path("./GEOJSON_EXPORT"),
-        crash_data: dict[int, gpd.GeoDataFrame] | None = None
+        crash_data: dict[int, gpd.GeoDataFrame] | None = None,
+        noise_data: dict[str, NoiseLayer] | None = None
     ):
         export_dir = Path(output_root) / folder_name
         export_dir.mkdir(parents=True, exist_ok=True)
@@ -42,6 +44,15 @@ class GeoJsonCreator:
                 errors="ignore"
             )
 
+        # Noise contour bands per indicator. Facade level points are not
+        # exported (hundreds of thousands of points); their result is part of
+        # the street layers (noise_* columns).
+        noise_attribution = {}
+        for indicator, layer in (noise_data or {}).items():
+            if layer.kind == POLYGON:
+                export_data_dict[f"noise_{indicator}"] = layer.features[["level_db", "geometry"]].copy()
+                noise_attribution[f"noise_{indicator}"] = layer.attribution
+
         export_data_dict["potential_streets"]["feature_type"] = \
             export_data_dict["potential_streets"]["feature_type"].map({
                 "T30_Potenzial_Zebrastreifen": "Potenzial durch Zebrastreifen",
@@ -51,6 +62,7 @@ class GeoJsonCreator:
                 "T30_Potenzial_Altenheim": "Potenzial durch Seniorenwohnheim",
                 "T30_Potenzial_Spielplatz": "Potenzial durch Spielplatz",
                 "T30_Potenzial_Behinderteneinrichtung": "Potenzial durch Behinderteneinrichtung",
+                "T30_Potenzial_Laerm": "Potenzial durch Lärmbelastung",
                 "T30_Potenzial_Multifaktor" : "Potenzial durch mehrere Faktoren"
             })
 
@@ -73,11 +85,15 @@ class GeoJsonCreator:
             export_data_dict[entry] = export_data_dict[entry].to_crs("EPSG:4326")
 
         # Reduce unnecessary columns
+        noise_columns = [
+            column for column in streets_w_limit_gdf.columns if column.startswith("noise_")
+        ]
         export_data_dict["potential_streets"] = export_data_dict["potential_streets"][[
             "osm_id",
             "name",
             "maxspeed_class",
             "feature_type",
+            *noise_columns,
             "geometry"
         ]]
 
@@ -90,6 +106,7 @@ class GeoJsonCreator:
             "cond_speed_starttime",
             "cond_speed_endtime",
             "cond_speed_special",
+            *noise_columns,
             "geometry"
         ]]
 
@@ -125,6 +142,8 @@ class GeoJsonCreator:
 
             if entry.startswith("crashes_"):
                 geojson["attribution"] = SOURCE_ATTRIBUTION
+            if noise_attribution.get(entry):
+                geojson["attribution"] = noise_attribution[entry]
 
             filename = entry + ".geojson"
             output_file = export_dir / filename
