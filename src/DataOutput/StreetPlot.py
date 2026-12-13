@@ -12,7 +12,8 @@ Left, "Tempo-30-Potenzial":
    markers in the colour of their potential type
 
 Right, "Lärmbelastung":
-1. noise exposure: contour bands, raster or facade points, light-to-dark blue
+1. noise exposure: contour bands, raster or facade points, yellow (quieter)
+   to dark red / violet (louder)
 2. the >= T50 network, thin, for orientation
 3. the >= T50 segments the noise criterion marks as loud, in black
 """
@@ -20,6 +21,7 @@ Right, "Lärmbelastung":
 import geopandas as gpd
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib import patheffects
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -38,7 +40,7 @@ LOW_SPEED_CLASSES = {"10", "20", "30", "30_Zone"}
 HIGH_SPEED_CLASSES = {"50", "60"}
 
 # Potential types: categorical palette in fixed slot order. Noise takes the
-# blue slot, matching the blue noise ramp of the noise map.
+# blue slot; the noise map uses a warm ramp, so the two never get confused.
 POTENTIAL_STYLES = {
     "T30_Potenzial_Laerm":                  ("#2a78d6", "Lärmbelastung"),
     "T30_Potenzial_Schule":                 ("#eb6834", "Bildungseinrichtung"),
@@ -61,9 +63,11 @@ SOURCE_POTENTIAL_TYPE = {
     "disability_facilities": "T30_Potenzial_Behinderteneinrichtung",
 }
 
-# Noise: 5 dB bands on a single-hue blue ramp (light = quieter)
+# Noise: 5 dB bands from yellow (quieter) to dark red / violet (louder).
+# OKLab lightness falls steadily (92 -> 81 -> 69 -> 53 -> 38), so louder
+# always reads darker; the threshold 65 dB(A) is where orange turns red.
 NOISE_BOUNDS = [55, 60, 65, 70, 75, 200]
-NOISE_COLORS = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#1c5cab"]
+NOISE_COLORS = ["#fee391", "#fdae61", "#f46d43", "#c2253c", "#6b1d5e"]
 NOISE_LABELS = {"lden": "Lärm Lden", "lnight": "Lärm Lnight"}
 
 
@@ -159,7 +163,11 @@ class StreetPlot:
         loud_ids = NoisePotential.find_tempo50_segments_with_high_noise(streets).street_ids
         loud = streets[streets["osm_id"].isin(loud_ids)] if loud_ids else streets.iloc[0:0]
         if not loud.empty:
-            loud.plot(ax=ax, color=LOUD_SEGMENT_COLOR, linewidth=2.2, zorder=4)
+            # white halo so the black line stays visible on the dark red / violet bands
+            loud.plot(
+                ax=ax, color=LOUD_SEGMENT_COLOR, linewidth=2.2, zorder=4,
+                path_effects=[patheffects.Stroke(linewidth=4.0, foreground="white"), patheffects.Normal()],
+            )
             legend.append(Line2D([0], [0], color=LOUD_SEGMENT_COLOR, lw=2.5,
                                  label="≥ T50 mit Lärmpotenzial"))
 
