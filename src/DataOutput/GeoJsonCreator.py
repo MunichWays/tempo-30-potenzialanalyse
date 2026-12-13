@@ -7,7 +7,7 @@ from pathlib import Path
 
 from DataOutput.PlaygroundConsolidation import PlaygroundConsolidation
 from DataRetrieval.CrashDataRetrieval import SOURCE_ATTRIBUTION
-from DataRetrieval.NoiseDataRetrieval import POLYGON, NoiseLayer
+from Model.NoiseLayer import POLYGON, NoiseLayer
 
 class GeoJsonCreator:
     def create_geojson_layer_files(

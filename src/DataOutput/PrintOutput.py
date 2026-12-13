@@ -54,7 +54,7 @@ class PrintOutput:
             threshold = NOISE_THRESHOLDS_DB[indicator]
             loud = maximum >= threshold
             print(
-                f"\nNoise {indicator} ({layer.kind} data, {len(layer.features):,} features): "
+                f"\nNoise {indicator} ({layer.kind} data, {layer.size:,} features): "
                 f"{maximum.notna().sum():,} segments with data, "
                 f"{loud.sum():,} segments / {length_km[loud].sum():.1f} km >= {threshold:g} dB(A)"
             )

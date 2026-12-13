@@ -31,6 +31,7 @@ def offset(lon: float, lat: float, east_m: float = 0.0, north_m: float = 0.0) ->
 class OverpassWorld:
     STREETS = "streets"
     ZEBRAS = "zebra_crossing"
+    RESIDENTIAL = "residential_buildings"
 
     def __init__(self, building_configs: dict):
         self.building_configs = building_configs
@@ -137,6 +138,22 @@ class OverpassWorld:
         elements.extend(corners)
         return way_id
 
+    def add_residential_building(self, coord: tuple[float, float], size_m: float = 8.0) -> int:
+        """A square house centred on ``coord``, as a way with inline geometry (``out geom``)."""
+        half = size_m / 2
+        corners = [
+            offset(*coord, -half, -half), offset(*coord, half, -half),
+            offset(*coord, half, half), offset(*coord, -half, half),
+        ]
+        way_id = self._new_id()
+        self._elements[self.RESIDENTIAL].append({
+            "type": "way",
+            "id": way_id,
+            "geometry": [{"lon": lon, "lat": lat} for lon, lat in corners + corners[:1]],
+            "tags": {"building": "house"},
+        })
+        return way_id
+
     def response(self, datatype: str) -> dict:
         return {
             "version": 0.6,
@@ -162,6 +179,8 @@ class OverpassApiMock:
     def classify(self, query: str) -> str:
         if '"crossing"="zebra"' in query:
             return OverpassWorld.ZEBRAS
+        if '"building"~' in query:
+            return OverpassWorld.RESIDENTIAL
 
         matches = [d for d, marker in self._building_markers.items() if marker in query]
         if len(matches) == 1:

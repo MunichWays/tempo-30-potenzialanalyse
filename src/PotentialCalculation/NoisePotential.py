@@ -1,7 +1,7 @@
 import geopandas as gpd
 import pandas as pd
 
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 
 
 # Levels in dB(A) from which a segment counts as loud. 65 / 55 are the usual
@@ -13,8 +13,9 @@ NOISE_THRESHOLDS_DB = {
     "lnight": 55.0,
 }
 
-# Contour polygons: minimum share of the segment length inside loud bands
-MIN_LOUD_SHARE = 0.3
+# Area-based maps: minimum number of residential buildings next to the segment
+# whose facade level is at or above the threshold
+MIN_LOUD_BUILDINGS = 2
 # Facade level points: minimum number of loud facade points next to the segment
 MIN_LOUD_POINTS = 3
 
@@ -23,7 +24,7 @@ class NoisePotential:
     @staticmethod
     def find_tempo50_segments_with_high_noise(
         streets_gdf: gpd.GeoDataFrame,
-        min_share: float = MIN_LOUD_SHARE,
+        min_buildings: int = MIN_LOUD_BUILDINGS,
         min_points: int = MIN_LOUD_POINTS,
     ) -> PotentialCalculationResult:
         """
@@ -40,10 +41,10 @@ class NoisePotential:
 
         loud = pd.Series(False, index=tempo50_or_60.index)
         for indicator in NOISE_THRESHOLDS_DB:
-            share = f"noise_{indicator}_share"
+            buildings = f"noise_{indicator}_loud_buildings"
             points = f"noise_{indicator}_loud_points"
-            if share in tempo50_or_60.columns:
-                loud |= tempo50_or_60[share].fillna(0) >= min_share
+            if buildings in tempo50_or_60.columns:
+                loud |= tempo50_or_60[buildings].fillna(0) >= min_buildings
             if points in tempo50_or_60.columns:
                 loud |= tempo50_or_60[points].fillna(0) >= min_points
 

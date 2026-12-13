@@ -20,21 +20,21 @@ class NoisePotentialTests(unittest.TestCase):
             osm_id=[1, 2, 3, 4, 5, 6],
             maxspeed_class=["50", "60", "30", "50", "50", "50"],
             conditional_speed=[None, None, None, "30", None, None],
-            noise_lden_share=[0.8, 0.3, 1.0, 1.0, 0.29, float("nan")],
+            noise_lden_loud_buildings=[5, 2, 9, 9, 1, float("nan")],
         )
 
-        result = NoisePotential.find_tempo50_segments_with_high_noise(gdf, min_share=0.3)
+        result = NoisePotential.find_tempo50_segments_with_high_noise(gdf, min_buildings=2)
 
         self.assertEqual(result.street_ids, [1, 2])
 
     def test_any_indicator_and_both_data_kinds_count(self):
         gdf = streets(
             osm_id=[1, 2, 3, 4],
-            noise_lden_share=[0.0, 0.0, 0.5, 0.0],
+            noise_lden_loud_buildings=[0, 0, 2, 0],
             noise_lnight_loud_points=[3, 2, 0, float("nan")],
         )
 
-        result = NoisePotential.find_tempo50_segments_with_high_noise(gdf, min_share=0.3, min_points=3)
+        result = NoisePotential.find_tempo50_segments_with_high_noise(gdf, min_buildings=2, min_points=3)
 
         self.assertEqual(sorted(result.street_ids), [1, 3])
 

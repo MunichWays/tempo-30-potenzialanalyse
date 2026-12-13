@@ -1,34 +1,44 @@
 """
 Local overview map (matplotlib) of the potential calculation.
 
-Layers, bottom to top:
+Without noise data there is one map; with noise data there are two maps side
+by side with linked zoom and pan, so the potential colours and the noise
+ramp never overlap:
 
-1. noise exposure (optional): contour bands or facade points, light-to-dark blue
-2. all streets in two neutral greys: <= T30 (incl. conditional T30) and >= T50
-3. streets with potential, thick, one colour per potential type
-4. sources that caused potential (zebra crossings, schools, ...), small
+Left, "Tempo-30-Potenzial":
+1. all streets in two neutral greys: <= T30 (incl. conditional T30) and >= T50
+2. streets with potential, thick, one colour per potential type
+3. sources that caused potential (zebra crossings, schools, ...), small
    markers in the colour of their potential type
+
+Right, "Lärmbelastung":
+1. noise exposure: contour bands, raster or facade points, light-to-dark blue
+2. the >= T50 network, thin, for orientation
+3. the >= T50 segments the noise criterion marks as loud, in black
 """
 
 import geopandas as gpd
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from shapely.geometry import LineString, MultiLineString, Point
 
-from DataRetrieval.NoiseDataRetrieval import POINT, NoiseLayer
+from Model.NoiseLayer import POINT, RASTER, NoiseLayer
+from PotentialCalculation.NoisePotential import NoisePotential
 
 PLOT_CRS = "EPSG:25832"
 
 # Base network: neutral, so the potential colours stand out
 LOW_SPEED_COLOR = "#c9c8c3"     # <= T30
 HIGH_SPEED_COLOR = "#52514e"    # >= T50
+LOUD_SEGMENT_COLOR = "#0b0b0b"  # noise panel: segments loud enough for potential
 LOW_SPEED_CLASSES = {"10", "20", "30", "30_Zone"}
 HIGH_SPEED_CLASSES = {"50", "60"}
 
 # Potential types: categorical palette in fixed slot order. Noise takes the
-# blue slot, matching the blue noise ramp underneath.
+# blue slot, matching the blue noise ramp of the noise map.
 POTENTIAL_STYLES = {
     "T30_Potenzial_Laerm":                  ("#2a78d6", "Lärmbelastung"),
     "T30_Potenzial_Schule":                 ("#eb6834", "Bildungseinrichtung"),
@@ -54,7 +64,7 @@ SOURCE_POTENTIAL_TYPE = {
 # Noise: 5 dB bands on a single-hue blue ramp (light = quieter)
 NOISE_BOUNDS = [55, 60, 65, 70, 75, 200]
 NOISE_COLORS = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#1c5cab"]
-NOISE_LABELS = {"lden": "Lärm L_DEN", "lnight": "Lärm L_Night"}
+NOISE_LABELS = {"lden": "Lärm Lden", "lnight": "Lärm Lnight"}
 
 
 class StreetPlot:
@@ -65,25 +75,44 @@ class StreetPlot:
         zebra_gdf: gpd.GeoDataFrame | None = None,
         bdg_data: dict[str, gpd.GeoDataFrame] | None = None,
         noise_data: dict[str, NoiseLayer] | None = None,
-        figsize=(11, 9),
+        figsize=None,
         debug_endpoints: bool = False,
     ):
+        """
+        Returns the figure. ``fig.axes[0]`` is the potential map; with noise
+        data ``fig.axes[1]`` is the noise map (zoom and pan are linked).
+        """
         streets = streets_gdf.to_crs(PLOT_CRS)
-        fig, ax = plt.subplots(figsize=figsize)
-        legend = []
+        indicator = StreetPlot._noise_indicator(noise_data)
 
-        noise_indicator = StreetPlot._plot_noise(ax, noise_data)
+        if indicator:
+            fig, (potential_ax, noise_ax) = plt.subplots(
+                1, 2, figsize=figsize or (18, 11), sharex=True, sharey=True, layout="constrained",
+            )
+        else:
+            fig, potential_ax = plt.subplots(figsize=figsize or (11, 11), layout="constrained")
+            noise_ax = None
 
-        speed = streets["maxspeed_class"].astype(str)
-        low = speed.isin(LOW_SPEED_CLASSES) | (streets["conditional_speed"] == "30")
-        high = speed.isin(HIGH_SPEED_CLASSES) & ~low
-        unknown = ~(low | high)
+        StreetPlot._plot_potential_map(potential_ax, streets, zebra_gdf, bdg_data)
+        if debug_endpoints:
+            StreetPlot.plot_debug_points(potential_ax, streets)
+        if noise_ax is not None:
+            StreetPlot._plot_noise_map(noise_ax, streets, noise_data[indicator])
+
+        return fig
+
+    # ------------------------------------------------------------------
+    # Maps
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _plot_potential_map(ax, streets, zebra_gdf, bdg_data) -> None:
+        low, high, unknown = StreetPlot._speed_groups(streets)
 
         if unknown.any():
             streets[unknown].plot(ax=ax, color=LOW_SPEED_COLOR, linewidth=0.4, alpha=0.6, zorder=2)
         streets[low].plot(ax=ax, color=LOW_SPEED_COLOR, linewidth=0.9, zorder=2)
         streets[high].plot(ax=ax, color=HIGH_SPEED_COLOR, linewidth=1.2, zorder=3)
-        legend += [
+        legend = [
             StreetPlot._header("Tempolimit"),
             Line2D([0], [0], color=LOW_SPEED_COLOR, lw=2, label="≤ T30 (auch zeitweise)"),
             Line2D([0], [0], color=HIGH_SPEED_COLOR, lw=2, label="≥ T50"),
@@ -114,42 +143,58 @@ class StreetPlot:
                 markeredgecolor="white", label="Auslöser (Farbe = Potenzialart)",
             ))
 
-        if noise_indicator:
-            legend.append(StreetPlot._header(f"{NOISE_LABELS[noise_indicator]} in dB(A)"))
-            legend += [
-                Patch(facecolor=color, edgecolor="none",
-                      label=f"≥ {lower}" if upper >= 200 else f"{lower}–{upper}")
-                for lower, upper, color in zip(NOISE_BOUNDS, NOISE_BOUNDS[1:], NOISE_COLORS)
-            ]
+        StreetPlot._finish(ax, "Tempo-30-Potenzial", legend)
 
-        if debug_endpoints:
-            StreetPlot.plot_debug_points(ax, streets)
+    @staticmethod
+    def _plot_noise_map(ax, streets, layer: NoiseLayer) -> None:
+        StreetPlot._plot_noise(ax, layer)
 
-        ax.legend(
-            handles=legend, loc="upper left", bbox_to_anchor=(1.01, 1.0),
-            frameon=False, fontsize=9, handlelength=2.2,
-        )
-        ax.set_axis_off()
-        ax.set_aspect("equal")
-        ax.set_title("Tempo-30-Potenzial", loc="left", fontsize=13)
-        fig.tight_layout()
-        return fig
+        _, high, _ = StreetPlot._speed_groups(streets)
+        streets[high].plot(ax=ax, color=HIGH_SPEED_COLOR, linewidth=0.6, alpha=0.7, zorder=3)
+        legend = [
+            StreetPlot._header("Straßen"),
+            Line2D([0], [0], color=HIGH_SPEED_COLOR, lw=1.5, alpha=0.7, label="≥ T50"),
+        ]
+
+        loud_ids = NoisePotential.find_tempo50_segments_with_high_noise(streets).street_ids
+        loud = streets[streets["osm_id"].isin(loud_ids)] if loud_ids else streets.iloc[0:0]
+        if not loud.empty:
+            loud.plot(ax=ax, color=LOUD_SEGMENT_COLOR, linewidth=2.2, zorder=4)
+            legend.append(Line2D([0], [0], color=LOUD_SEGMENT_COLOR, lw=2.5,
+                                 label="≥ T50 mit Lärmpotenzial"))
+
+        legend.append(StreetPlot._header(f"{NOISE_LABELS[layer.indicator]} in dB(A)"))
+        legend += [
+            Patch(facecolor=color, edgecolor="none",
+                  label=f"≥ {lower}" if upper >= 200 else f"{lower}–{upper}")
+            for lower, upper, color in zip(NOISE_BOUNDS, NOISE_BOUNDS[1:], NOISE_COLORS)
+        ]
+
+        StreetPlot._finish(ax, "Lärmbelastung", legend)
 
     # ------------------------------------------------------------------
     # Layers
     # ------------------------------------------------------------------
     @staticmethod
-    def _plot_noise(ax, noise_data: dict[str, NoiseLayer] | None) -> str | None:
-        """Draw L_DEN (or L_Night if only that exists); returns the drawn indicator."""
+    def _noise_indicator(noise_data: dict[str, NoiseLayer] | None) -> str | None:
+        """L_DEN, or L_Night if only that exists; None without drawable noise data."""
         if not noise_data:
             return None
         indicator = "lden" if "lden" in noise_data else next(iter(noise_data))
-        layer = noise_data[indicator]
-        if layer.features.empty:
-            return None
+        return indicator if noise_data[indicator].size > 0 else None
 
+    @staticmethod
+    def _plot_noise(ax, layer: NoiseLayer) -> None:
         cmap = ListedColormap(NOISE_COLORS)
         norm = BoundaryNorm(NOISE_BOUNDS, cmap.N)
+        if layer.kind == RASTER:
+            levels = np.ma.masked_less(np.nan_to_num(layer.raster.levels, nan=0.0), NOISE_BOUNDS[0])
+            ax.imshow(
+                levels, cmap=cmap, norm=norm, extent=layer.raster.extent,
+                interpolation="nearest", zorder=1,
+            )
+            return
+
         features = layer.features.to_crs(PLOT_CRS)
         features = features[features["level_db"] >= NOISE_BOUNDS[0]]
         if layer.kind == POINT:
@@ -160,9 +205,15 @@ class StreetPlot:
         else:
             features.plot(
                 ax=ax, column="level_db", cmap=cmap, norm=norm,
-                linewidth=0, alpha=0.8, rasterized=True, zorder=1,
+                linewidth=0, rasterized=True, zorder=1,
             )
-        return indicator
+
+    @staticmethod
+    def _speed_groups(streets):
+        speed = streets["maxspeed_class"].astype(str)
+        low = speed.isin(LOW_SPEED_CLASSES) | (streets["conditional_speed"] == "30")
+        high = speed.isin(HIGH_SPEED_CLASSES) & ~low
+        return low, high, ~(low | high)
 
     @staticmethod
     def _plot_sources(ax, sources: dict[str, gpd.GeoDataFrame]) -> bool:
@@ -183,6 +234,26 @@ class StreetPlot:
             )
             plotted = True
         return plotted
+
+    @staticmethod
+    def _finish(ax, title: str, legend: list) -> None:
+        # Legend below the map, one column per group (a group starts at a header)
+        groups = []
+        for handle in legend:
+            if handle.get_label().startswith("$\\bf") or not groups:
+                groups.append([])
+            groups[-1].append(handle)
+        rows = max(len(group) for group in groups)
+        blank = Line2D([0], [0], color="none", label=" ")
+        handles = [h for group in groups for h in group + [blank] * (rows - len(group))]
+        ax.legend(
+            handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.01),
+            ncol=len(groups), frameon=False, fontsize=9, handlelength=2.2,
+        )
+        ax.set_axis_off()
+        ax.set_anchor("N")      # both maps start at the same height
+        ax.set_aspect("equal")
+        ax.set_title(title, loc="left", fontsize=13)
 
     @staticmethod
     def _header(text: str) -> Line2D:

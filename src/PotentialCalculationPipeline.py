@@ -9,18 +9,21 @@ from DataOutput.PrintOutput import PrintOutput
 from DataOutput.StreetPlot import StreetPlot
 from CrashStatistic.CrashClassification import CrashClassification
 from DataRetrieval.CrashDataRetrieval import CrashDataRetrieval
-from DataRetrieval.NoiseDataRetrieval import NoiseDataRetrieval, NoiseLayer
+from DataRetrieval.Noise.NoiseDataRetrieval import NoiseDataRetrieval
+from Model.NoiseLayer import POINT, NoiseLayer
+from DataRetrieval.ResidentialBuildingRetrieval import ResidentialBuildingRetrieval
 from DataRetrieval.RegionBoundaryRetrieval import RegionBoundaryRetrieval
 from DataRetrieval.SegmentRetrieval import SegmentRetrieval
 from DataRetrieval.SpecificBuildingRetrieval import SpecificBuildingRetrieval
 from DataRetrieval.ZebraCrossingRetrieval import ZebraCrossingRetrieval
 from NoiseAnnotation import NoiseAnnotation
+from NoiseSourceStorage import NoiseSourceStorage
 from PotentialCalculation.GapPotential import Tempo50GapPotential
 from PotentialCalculation.NoisePotential import NoisePotential
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 from PotentialCalculation.ProximityPotential import ProximityPotential
 from PotentialCalculation.ZebraPotential import ZebraPotential
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 from RegionStorage import RegionStorage
 from SpeedAnnotationUpdater import SpeedAnnotationUpdater
 
@@ -77,6 +80,7 @@ class RetrievedData:
     buildings: dict[str, gpd.GeoDataFrame]
     crashes: dict[int, gpd.GeoDataFrame] | None = None
     noise: dict[str, NoiseLayer] | None = None
+    residential_buildings: gpd.GeoDataFrame | None = None
 
 
 @dataclass
@@ -116,24 +120,44 @@ def retrieve_crashes(
 
 def retrieve_noise(region: RegionDefinition) -> dict[str, NoiseLayer] | None:
     """
-    Fetch the strategic noise maps configured for the region (``noise:`` in
-    its YAML). Regions without configuration and failures skip the noise
-    criterion.
+    Fetch the strategic noise maps the region references (``noise:`` in its
+    YAML, defined in data/non_osm_sources/noise/). Regions without noise
+    sources and download failures skip the noise criterion; an invalid source
+    definition is an error.
     """
-    if not region.noise:
+    if not region.noise_sources:
         print("No noise sources configured for this region, noise criterion skipped")
         return None
+    sources = NoiseSourceStorage.for_region(region)
     try:
         region_polygon = RegionBoundaryRetrieval().fetch_region_polygon(region)
-        return NoiseDataRetrieval().fetch_for_region(region, region_polygon)
+        return NoiseDataRetrieval().fetch_for_region(region, region_polygon, sources)
     except Exception as exc:
         print(f"WARNING: Noise criterion skipped, noise data not available: {exc}")
         return None
 
 
+def retrieve_residential_buildings(
+    region: RegionDefinition,
+    noise: dict[str, NoiseLayer] | None,
+) -> gpd.GeoDataFrame | None:
+    """
+    Residential building outlines, only needed to read area-based noise maps
+    (contours, rasters) at the facades. Failures skip those noise layers.
+    """
+    if not noise or all(layer.kind == POINT for layer in noise.values()):
+        return None
+    try:
+        region_polygon = RegionBoundaryRetrieval().fetch_region_polygon(region)
+        return ResidentialBuildingRetrieval().fetch(region, region_polygon)
+    except Exception as exc:
+        print(f"WARNING: Residential buildings not available, area-based noise skipped: {exc}")
+        return None
+
+
 def annotate_noise(data: RetrievedData) -> None:
     """Add the noise exposure columns (noise_<indicator>_*) to the street segments."""
-    data.streets = NoiseAnnotation.annotate(data.streets, data.noise)
+    data.streets = NoiseAnnotation.annotate(data.streets, data.noise, data.residential_buildings)
 
 
 def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationResult]:
@@ -260,6 +284,7 @@ def run_potential_calculation(
     if include_noise:
         print("Retrieving noise data ...")
         data.noise = retrieve_noise(region)
+        data.residential_buildings = retrieve_residential_buildings(region, data.noise)
         annotate_noise(data)
 
     print("Calculating potential ...")

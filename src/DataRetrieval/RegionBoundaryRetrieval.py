@@ -7,7 +7,7 @@ from shapely.ops import polygonize, unary_union
 
 from DataRetrieval.OSMDataCache import OSMDataCache
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 
 class RegionBoundaryRetrieval:

@@ -5,7 +5,7 @@ from shapely.geometry import LineString
 import time
 
 from pathlib import Path
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 from dataclasses import dataclass
 from typing import List, Optional

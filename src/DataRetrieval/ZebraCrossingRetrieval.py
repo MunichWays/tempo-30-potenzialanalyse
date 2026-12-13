@@ -6,7 +6,7 @@ from typing import Tuple
 import geopandas as gpd
 from shapely.geometry import Point, LineString
 
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 from DataRetrieval.OSMDataCache import OSMDataCache
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation

@@ -1,4 +1,4 @@
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 
 from typing import Dict
 from collections import defaultdict
