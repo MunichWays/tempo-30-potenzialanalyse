@@ -36,7 +36,8 @@ class ResidentialBuildingRetrievalTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        cache = OSMDataCache("residential_buildings", cache_dir=Path(tmp.name))
+        self.cache_dir = Path(tmp.name)
+        cache = OSMDataCache("residential_buildings", cache_dir=self.cache_dir)
         self.retrieval = ResidentialBuildingRetrieval()
         self.retrieval.datacache = cache
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
@@ -91,6 +92,34 @@ class ResidentialBuildingRetrievalTests(unittest.TestCase):
         self.assertEqual(sorted(buildings["osm_id"]), [1, 2])
         self.assertEqual(sorted(cached["osm_id"]), [1, 2])
 
+
+    def test_failed_tiles_keep_the_others_and_are_retried_alone(self):
+        region_polygon = box(11.30, 48.00, 11.60, 48.10)
+        region = RegionDefinition(key="grossstadt", display_name="Großstadt", osm_relation_id=1)
+        tile_count = len(ResidentialBuildingRetrieval.tiles(region_polygon))
+        queries = []
+
+        def flaky(query):
+            queries.append(query)
+            if len(queries) == 2:
+                raise RuntimeError("Overpass failed on all servers")
+            return {"elements": [way(len(queries), 11.35, 48.05, 12)]}
+
+        with patch.object(RegionBoundaryRetrieval, "_fetch_raw", side_effect=flaky):
+            with self.assertRaisesRegex(RuntimeError, f"1 of {tile_count} tiles failed"):
+                self.retrieval.fetch(region, region_polygon)
+            # All other tiles were queried and kept
+            self.assertEqual(len(queries), tile_count)
+            tile_dir = self.cache_dir / "residential_buildings_grossstadt_tiles"
+            self.assertEqual(len(list(tile_dir.glob("*.json"))), tile_count - 1)
+
+            buildings = self.retrieval.fetch(region, region_polygon)
+
+        # The second run only queried the missing tile, then merged and cleaned up
+        self.assertEqual(len(queries), tile_count + 1)
+        self.assertEqual(len(buildings), tile_count)
+        self.assertFalse(tile_dir.exists())
+        self.assertTrue((self.cache_dir / "residential_buildings_grossstadt.json").exists())
 
 if __name__ == "__main__":
     unittest.main()

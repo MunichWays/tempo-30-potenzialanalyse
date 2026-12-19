@@ -1,8 +1,6 @@
-import requests
 from typing import Tuple
 import geopandas as gpd
 from shapely.geometry import LineString
-import time
 
 from pathlib import Path
 from Model.RegionDefinition import RegionDefinition
@@ -11,11 +9,11 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from DataRetrieval.OSMDataCache import OSMDataCache
+from DataRetrieval.OverpassClient import OverpassClient
 
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation
 
 class SegmentRetrieval:
-    OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
     def __init__(self, timeout: int = 600):
         self.timeout = timeout
@@ -33,30 +31,7 @@ class SegmentRetrieval:
         )
 
     def _fetch_raw(self, query: str) -> dict:
-        for attempt in range(6):
-            try:
-                headers = {
-                    'Accept': 'application/json',
-                    'Content-Type': 'text/plain',
-                    'User-Agent': 'Speed-limit-30-tool', 
-                }
-
-                response = requests.post(
-                    self.OVERPASS_URL,
-                    data={"data": query},
-                    timeout=self.timeout,
-                    headers=headers
-                )
-                response.raise_for_status()
-                return response.json()
-            
-            except requests.exceptions.RequestException as exc:
-                print(f"Attempt {attempt + 1} failed: {exc}")
-                wait = min(60, 2 ** attempt)
-                print(f"Retrying in {wait}s...")
-                time.sleep(wait)
-
-        raise RuntimeError("Overpass failed")
+        return OverpassClient.post(query, self.timeout)
 
 
     def _fetch_raw_cached(self, region_definition : RegionDefinition) -> dict:

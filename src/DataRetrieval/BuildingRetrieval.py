@@ -1,7 +1,5 @@
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation
 import re
-import requests
-import time
 import geopandas as gpd
 
 from typing import Tuple, Optional, List, Dict
@@ -11,6 +9,7 @@ from shapely.geometry import Point, LineString, Polygon
 from Model.RegionDefinition import RegionDefinition
 
 from DataRetrieval.OSMDataCache import OSMDataCache
+from DataRetrieval.OverpassClient import OverpassClient
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation
 
 
@@ -22,7 +21,6 @@ class BuildingRetrieval:
         retriever = OSMBuildingRetrieval("educational_buildings", amenities, ["gymnasium", "realschule"])
     """
 
-    OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
     def __init__(
         self,
@@ -80,31 +78,7 @@ class BuildingRetrieval:
             return data
         
     def _fetch_raw(self, query : str):
-        for attempt in range(6):
-            try:
-                headers = {
-                    'Accept': 'application/json',
-                    'Content-Type': 'text/plain',
-                    'User-Agent': 'Speed-limit-30-tool', 
-                }
-
-                response = requests.post(
-                    self.OVERPASS_URL,
-                    data={"data": query},
-                    timeout=self.timeout,
-                    headers=headers
-                )
-                response.raise_for_status()
-
-                return response.json()
-
-            except requests.exceptions.RequestException as exc:
-                print(f"Attempt {attempt + 1} failed: {exc}")
-                wait = min(60, 2 ** attempt)
-                print(f"Retrying in {wait}s...")
-                time.sleep(wait)
-
-        raise RuntimeError("Overpass failed")
+        return OverpassClient.post(query, self.timeout)
 
     # ------------------------------------------------------------------
     # Public API

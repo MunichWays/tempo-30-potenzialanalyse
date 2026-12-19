@@ -60,6 +60,7 @@ class ResidentialBuildingRetrieval:
         else:
             data = self._query(region_definition, region_polygon)
             self.datacache.store_data(data=data, region_definition=region_definition)
+            self.datacache.clear_tiles(region_definition)
 
         buildings = self.parse(data)
         if region_polygon is not None and not buildings.empty:
@@ -74,12 +75,30 @@ class ResidentialBuildingRetrieval:
             print("Querying Overpass API for residential buildings ...")
             return overpass._fetch_raw(self.build_query(region_definition))
 
+        # Every tile is cached on its own as soon as it arrived; a failing tile
+        # does not stop the others. Only complete data is used: a missing tile
+        # would make its streets look as if no loud building stood there.
         elements = {}
-        for number, (south, west, north, east) in enumerate(tiles, start=1):
-            print(f"Querying Overpass API for residential buildings, tile {number}/{len(tiles)} ...")
-            tile = RegionDefinition(key="tile", display_name="tile", bbox=(south, west, north, east))
-            for element in overpass._fetch_raw(self.build_query(tile)).get("elements", []):
+        failed = []
+        for number, tile in enumerate(tiles, start=1):
+            data = self.datacache.load_tile(region_definition, tile)
+            if data is None:
+                print(f"Querying Overpass API for residential buildings, tile {number}/{len(tiles)} ...")
+                bbox_region = RegionDefinition(key="tile", display_name="tile", bbox=tile)
+                try:
+                    data = overpass._fetch_raw(self.build_query(bbox_region))
+                except RuntimeError as exc:
+                    print(f"WARNING: tile {number}/{len(tiles)} failed: {exc}")
+                    failed.append(number)
+                    continue
+                self.datacache.store_tile(data, region_definition, tile)
+            for element in data.get("elements", []):
                 elements[(element["type"], element["id"])] = element
+        if failed:
+            raise RuntimeError(
+                f"{len(failed)} of {len(tiles)} tiles failed ({failed}); the others are cached, "
+                "the next run only queries the missing ones"
+            )
         return {"elements": list(elements.values())}
 
     @staticmethod
