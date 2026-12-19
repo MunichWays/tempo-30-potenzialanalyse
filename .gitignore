@@ -12,3 +12,6 @@ overpass_cache/
 unfallatlas_cache/
 # Noise map download cache
 noise_cache/
+# Manually obtained raw data (licence restrictions, size); only the README is versioned
+external_data/*
+!external_data/README.md

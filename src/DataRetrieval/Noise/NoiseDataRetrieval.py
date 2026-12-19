@@ -11,7 +11,7 @@ One loader per source type fetches the raw data:
 
 * ``wfs``        -> ``WfsNoiseLoader``        (contours or facade points)
 * ``file``       -> ``FileNoiseLoader``       (contours or facade points)
-* ``wms_raster`` -> ``WmsRasterNoiseLoader``  (classified raster)
+* ``geotiff``    -> ``GeoTiffNoiseLoader``    (raster)
 
 This class picks the loader, normalises vector data (``VectorNormalization``),
 caches downloads in ``noise_cache/``, clips everything to the region polygon
@@ -29,9 +29,9 @@ import pandas as pd
 from shapely.geometry.base import BaseGeometry
 
 from DataRetrieval.Noise.FileNoiseLoader import FileNoiseLoader
+from DataRetrieval.Noise.GeoTiffNoiseLoader import GeoTiffNoiseLoader
 from DataRetrieval.Noise.VectorNormalization import normalize, vector_kind
 from DataRetrieval.Noise.WfsNoiseLoader import WfsNoiseLoader
-from DataRetrieval.Noise.WmsRasterNoiseLoader import WmsRasterNoiseLoader
 from Model.NoiseLayer import METRIC_CRS, POLYGON, RASTER, NoiseLayer
 from Model.NoiseRaster import NoiseRaster
 from Model.NoiseSourceConfig import NoiseSourceConfig
@@ -49,7 +49,7 @@ class NoiseDataRetrieval:
         self.loaders = {
             "wfs": WfsNoiseLoader(timeout=timeout, page_size=page_size),
             "file": FileNoiseLoader(),
-            "wms_raster": WmsRasterNoiseLoader(timeout=timeout),
+            "geotiff": GeoTiffNoiseLoader(),
         }
 
     def fetch_for_region(
@@ -161,7 +161,7 @@ class NoiseDataRetrieval:
     @staticmethod
     def _source_hash(source: NoiseSourceConfig) -> str:
         identity = json.dumps(
-            [source.url, source.layer, source.value_field, source.cql_filter,
-             source.crs, list(source.value_map), list(source.color_map), source.resolution_m],
+            [source.url, source.layer, source.path, source.value_field, source.cql_filter,
+             source.crs, list(source.value_map)],
         )
         return hashlib.sha1(identity.encode("utf-8")).hexdigest()[:8]

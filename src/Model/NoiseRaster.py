@@ -9,7 +9,7 @@ from shapely.geometry.base import BaseGeometry
 class NoiseRaster:
     """
     Noise levels on a regular grid in EPSG:25832: ``levels[row, col]`` is the
-    lower bound of the band in dB(A) (NaN = no data); row 0 is the northern
+    level in dB(A) (NaN = no data); row 0 is the northern
     edge ``y0``, column 0 the western edge ``x0``.
     """
     levels: np.ndarray

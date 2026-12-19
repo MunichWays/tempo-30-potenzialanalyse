@@ -5,28 +5,29 @@ A region only references a source by its file name (``noise:`` in the region
 YAML). One file describes one data source: settings shared by all indicators
 at the top, and under ``indicators`` what differs per indicator::
 
-    name: LfU Bayern – Lärmkarten Ballungsräume, Straße 2022
-    type: wms_raster
-    url: https://www.lfu.bayern.de/gdi/wms/laerm/ballungsraeume
+    name: Umweltatlas Berlin – Strategische Lärmkarten 2022
+    type: wfs
+    url: https://gdi.berlin.de/services/wfs/ua_stratlaerm_2022
+    layer: ua_stratlaerm_2022:aa_fp_gesamt2022
     attribution: "..."
     indicators:
       lden:
-        layer: aggroadlden2022
-        color_map: {"#e2f2bf": 55, ...}
+        value_field: str_den
       lnight:
-        layer: aggroadln2022
-        color_map: {"#b8d6d1": 50, ...}
+        value_field: str_n
 
 The settings are the fields of ``NoiseSourceConfig``; each indicator becomes
 one ``NoiseSourceConfig``.
+
+Local files (``file``, ``geotiff``) are not versioned (``external_data/`` is
+git-ignored); where they are missing, the noise criterion is skipped.
 """
 
-import re
 from pathlib import Path
 
 import yaml
 
-from Model.NoiseSourceConfig import CONFIG_FIELDS, NOISE_INDICATORS, NOISE_SOURCE_TYPES, NoiseSourceConfig
+from Model.NoiseSourceConfig import CONFIG_FIELDS, LOCAL_FILE_TYPES, NOISE_INDICATORS, NOISE_SOURCE_TYPES, NoiseSourceConfig
 from Model.RegionDefinition import RegionDefinition
 
 NOISE_SOURCES_DIR = Path(__file__).resolve().parent.parent / "config" / "non_osm_sources" / "noise"
@@ -107,10 +108,10 @@ class NoiseSourceStorage:
             raise ValueError(f"{where}: type muss einer von {NOISE_SOURCE_TYPES} sein.")
 
         url, layer, path = text("url"), text("layer"), text("path")
-        if source_type in ("wfs", "wms_raster") and (url is None or layer is None):
+        if source_type == "wfs" and (url is None or layer is None):
             raise ValueError(f"{where}: eine {source_type}-Quelle benötigt 'url' und 'layer'.")
-        if source_type == "file" and path is None:
-            raise ValueError(f"{where}: eine Datei-Quelle benötigt 'path'.")
+        if source_type in LOCAL_FILE_TYPES and path is None:
+            raise ValueError(f"{where}: eine {source_type}-Quelle benötigt 'path'.")
 
         def level_map(key: str) -> dict:
             data = entry.get(key) or {}
@@ -122,19 +123,10 @@ class NoiseSourceStorage:
             return data
 
         value_map = level_map("value_map")
-        color_map = level_map("color_map")
-        if source_type == "wms_raster":
-            if not color_map:
-                raise ValueError(f"{where}: eine wms_raster-Quelle benötigt 'color_map'.")
-            if not all(re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)) for color in color_map):
-                raise ValueError(f"{where}: color_map-Schlüssel müssen Farben wie '#e2f2bf' sein.")
-            value_field = None
+        if source_type == "geotiff":
+            value_field = None      # the cell value is the level
         else:
             value_field = text("value_field", required=True)
-
-        resolution = entry.get("resolution_m", 10.0)
-        if not isinstance(resolution, (int, float)) or isinstance(resolution, bool) or resolution <= 0:
-            raise ValueError(f"{where}: resolution_m muss eine positive Zahl sein.")
 
         return NoiseSourceConfig(
             indicator=indicator,
@@ -147,7 +139,5 @@ class NoiseSourceStorage:
             cql_filter=text("cql_filter"),
             geometry_field=text("geometry_field"),
             value_map=tuple((str(code), float(level)) for code, level in value_map.items()),
-            color_map=tuple((str(color).lower(), float(level)) for color, level in color_map.items()),
-            resolution_m=float(resolution),
             attribution=text("attribution"),
         )

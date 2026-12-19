@@ -1,7 +1,7 @@
 """
 NoiseDataRetrieval: loader choice, normalisation, cache, clipping and the
 merging of sources per indicator. The loaders themselves are tested in
-test_wfs_noise_loader / test_wms_raster_noise_loader.
+test_wfs_noise_loader / test_geotiff_noise_loader.
 """
 
 import contextlib
@@ -15,16 +15,16 @@ import geopandas as gpd
 import numpy as np
 from shapely.geometry import Point, box
 
-from DataRetrieval.Noise import WmsRasterNoiseLoader as wms_module
 from DataRetrieval.Noise.FileNoiseLoader import FileNoiseLoader
+from DataRetrieval.Noise.GeoTiffNoiseLoader import GeoTiffNoiseLoader
 from DataRetrieval.Noise.NoiseDataRetrieval import NoiseDataRetrieval
 from Model.NoiseLayer import METRIC_CRS, POINT, POLYGON, RASTER
 from Model.NoiseSourceConfig import NoiseSourceConfig
 from Model.RegionDefinition import RegionDefinition
 
-from . import wfs_mock, wms_mock
+from . import raster_mock, wfs_mock
 from .wfs_mock import INSIDE, OUTSIDE, WfsMock, point_feature, wfs_source
-from .wms_mock import WmsMock, cell_centres, noise_world, wms_source
+from .raster_mock import cell_centres, geotiff_source, noise_world, write_noise_world
 
 REGION = RegionDefinition(key="testregion", display_name="Testregion")
 
@@ -37,14 +37,14 @@ class NoiseRetrievalTests(unittest.TestCase):
         self.cache_dir = self.tmp_dir / "cache"
         self.retrieval = NoiseDataRetrieval(cache_dir=self.cache_dir, page_size=2)
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.enterContext(patch.object(wms_module, "WMS_TILE_PX", 40))
+        self.noise_tif = write_noise_world(self.tmp_dir / "laerm.tif")
 
     def fetch(self, *sources, service=None, region_polygon=wfs_mock.REGION_POLYGON):
         with patch("requests.get", side_effect=service or WfsMock([])), patch("time.sleep"):
             return self.retrieval.fetch_for_region(REGION, region_polygon, sources)
 
-    def fetch_raster(self, *sources, service=None):
-        return self.fetch(*sources, service=service or WmsMock(), region_polygon=wms_mock.REGION_POLYGON)
+    def fetch_raster(self, *sources):
+        return self.fetch(*sources, region_polygon=raster_mock.REGION_POLYGON)
 
     # ------------------------------------------------------------------
     # Vector sources
@@ -101,7 +101,7 @@ class NoiseRetrievalTests(unittest.TestCase):
     # Raster sources
     # ------------------------------------------------------------------
     def test_rasters_are_clipped_to_the_region(self):
-        layer = self.fetch_raster(wms_source())["lden"]
+        layer = self.fetch_raster(geotiff_source(self.noise_tif))["lden"]
 
         self.assertEqual((layer.kind, layer.attribution), (RASTER, "LfU-Test"))
         grid_x, grid_y = cell_centres(layer.raster)
@@ -112,24 +112,24 @@ class NoiseRetrievalTests(unittest.TestCase):
         self.assertTrue(np.isnan(levels[outside]).all())
 
     def test_rasters_are_cached(self):
-        first = self.fetch_raster(wms_source())["lden"]
-        offline = Mock(side_effect=AssertionError("no download expected"))
-        second = self.fetch_raster(wms_source(), service=offline)["lden"]
+        first = self.fetch_raster(geotiff_source(self.noise_tif))["lden"]
+        with patch.object(GeoTiffNoiseLoader, "load", side_effect=AssertionError("no read expected")) as read:
+            second = self.fetch_raster(geotiff_source(self.noise_tif))["lden"]
 
-        offline.assert_not_called()
+        read.assert_not_called()
         np.testing.assert_array_equal(first.raster.levels, second.raster.levels)
         self.assertEqual(len(list(self.cache_dir.glob("testregion_lden_*.npz"))), 1)
 
     def test_two_rasters_of_one_indicator_are_combined(self):
-        layer = self.fetch_raster(wms_source(), wms_source())["lden"]
+        layer = self.fetch_raster(geotiff_source(self.noise_tif), geotiff_source(self.noise_tif))["lden"]
         self.assertEqual(layer.kind, RASTER)
 
     def test_raster_and_vector_sources_of_one_indicator_are_rejected(self):
-        polygons = gpd.GeoDataFrame({"db": [70.0]}, geometry=[wms_mock.REGION_METRIC.centroid.buffer(5)],
+        polygons = gpd.GeoDataFrame({"db": [70.0]}, geometry=[raster_mock.REGION_METRIC.centroid.buffer(5)],
                                     crs=METRIC_CRS)
         file_source = NoiseSourceConfig(indicator="lden", type="file", value_field="db", path="x.gpkg")
         with patch.object(FileNoiseLoader, "load", return_value=polygons), self.assertRaises(ValueError):
-            self.fetch_raster(wms_source(), file_source)
+            self.fetch_raster(geotiff_source(self.noise_tif), file_source)
 
 
 if __name__ == "__main__":

@@ -1,28 +1,17 @@
 name: LfU Bayern – Umgebungslärmkartierung 2022, Ballungsräume (Straße)
 
-# Die Daten gibt es nur als WMS-Kartenbild: Jede Legendenfarbe steht für ein
-# 5-dB-Band (Untergrenze in dB(A)), das 10-m-Raster wird daraus zurückgerechnet.
-# Der Dienst deckt alle bayerischen Ballungsräume ab; zugeschnitten wird auf
-# das Polygon der Region.
-type: wms_raster
-url: https://www.lfu.bayern.de/gdi/wms/laerm/ballungsraeume
-resolution_m: 10
+# GeoTIFF auf Anfrage vom LfU: 10-m-Raster in EPSG:25832 mit dem Pegel je
+# Zelle (0,1 dB). Abgedeckt sind die Ballungsräume München,
+# Nürnberg/Fürth/Erlangen und Augsburg; zugeschnitten wird auf das Polygon
+# der Region.
+#
+# Die Dateien liegen nicht im Repository (external_data/ ist ignoriert). Ohne
+# sie, z. B. in GitHub Actions, läuft die Region ohne Lärmkriterium.
+type: geotiff
 attribution: "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de"
 
 indicators:
   lden:
-    layer: aggroadlden2022
-    color_map:
-      "#e2f2bf": 55
-      "#f3c683": 60
-      "#cd463e": 65
-      "#75085c": 70
-      "#430a4a": 75
+    path: external_data/noise/lfu_bayern/2022/laerm_agg_road_lden2022.tif
   lnight:
-    layer: aggroadln2022
-    color_map:
-      "#b8d6d1": 50
-      "#e2f2bf": 55
-      "#f3c683": 60
-      "#cd463e": 65
-      "#75085c": 70
+    path: external_data/noise/lfu_bayern/2022/laerm_agg_road_ln2022.tif

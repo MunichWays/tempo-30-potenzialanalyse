@@ -1,3 +1,5 @@
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,18 +36,8 @@ class NoiseSourceParsingTests(unittest.TestCase):
         self.assertEqual(lnight.crs, "EPSG:25832")
         self.assertEqual(lnight.value_map, (("1", 55.0), ("2", 60.0)))
 
-    def test_wms_raster_source(self):
-        (lnight,) = NoiseSourceStorage.parse("test", {
-            "type": "wms_raster", "url": "https://x", "resolution_m": 5,
-            "indicators": {"lnight": {"layer": "l", "color_map": {"#B8D6D1": 50, "#e2f2bf": 55}}},
-        })
-        self.assertEqual(lnight.value_field, None)
-        self.assertEqual(lnight.resolution_m, 5.0)
-        self.assertEqual(lnight.color_map, (("#b8d6d1", 50.0), ("#e2f2bf", 55.0)))
-
     def test_invalid_definitions_are_rejected(self):
         wfs = {"type": "wfs", "url": "u", "layer": "l", "value_field": "v"}
-        raster = {"type": "wms_raster", "url": "u", "layer": "l", "color_map": {"#e2f2bf": 55}}
         invalid = [
             "not an object",
             {**wfs},                                                         # no indicators
@@ -59,14 +51,21 @@ class NoiseSourceParsingTests(unittest.TestCase):
             {"type": "file", "value_field": "v", "indicators": {"lden": {}}},
             {"type": "file", "path": "p", "indicators": {"lden": {}}},
             {"type": "file", "path": "p", "value_field": "v", "value_map": {1: "x"}, "indicators": {"lden": {}}},
-            {**raster, "color_map": {}, "indicators": {"lden": {}}},
-            {**raster, "color_map": {"green": 55}, "indicators": {"lden": {}}},
-            {**raster, "url": None, "indicators": {"lden": {}}},
-            {**raster, "resolution_m": 0, "indicators": {"lden": {}}},
+            {"type": "geotiff", "indicators": {"lden": {}}},                 # no path
+            {"type": "wms_raster", "url": "u", "layer": "l", "indicators": {"lden": {}}},  # removed type
+            {"type": "geotiff", "path": "x.tif", "color_map": {}, "indicators": {"lden": {}}},
         ]
         for data in invalid:
             with self.subTest(data=data), self.assertRaises(ValueError):
                 NoiseSourceStorage.parse("test", data)
+
+
+class GeoTiffSourceParsingTests(unittest.TestCase):
+    def test_geotiff_source_needs_no_value_field(self):
+        (lden,) = NoiseSourceStorage.parse("test", {
+            "type": "geotiff", "indicators": {"lden": {"path": "x.tif"}},
+        })
+        self.assertEqual((lden.type, lden.path, lden.value_field), ("geotiff", "x.tif", None))
 
 
 class NoiseSourceFileTests(unittest.TestCase):
@@ -81,6 +80,7 @@ class NoiseSourceFileTests(unittest.TestCase):
             "type: file\npath: b.gpkg\nvalue_field: db\nindicators:\n  lden:\n  lnight:\n", encoding="utf-8"
         )
         self.enterContext(patch.object(NoiseSourceStorage, "directory", directory))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def test_region_sources_are_resolved_in_order(self):
         region = RegionDefinition(key="r", display_name="R", noise_sources=("quelle_a", "quelle_b"))
@@ -120,9 +120,9 @@ class ShippedNoiseSourcesTests(unittest.TestCase):
         self.assertEqual({c.indicator for c in configs}, {"lden", "lnight"})
         self.assertEqual({c.type for c in configs}, {"wfs"})
 
-    def test_munich_uses_the_lfu_rasters(self):
+    def test_munich_uses_the_lfu_geotiffs(self):
         configs = NoiseSourceStorage.for_region(RegionStorage.get("München"))
-        self.assertEqual([c.type for c in configs], ["wms_raster", "wms_raster"])
+        self.assertEqual([c.type for c in configs], ["geotiff", "geotiff"])
         self.assertEqual({c.indicator for c in configs}, {"lden", "lnight"})
 
 
