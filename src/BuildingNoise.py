@@ -5,9 +5,13 @@ What counts is the noise at residential facades, not on the carriageway (on
 the carriageway every main road is loud). Streets play no role in this step.
 Per indicator (lden / lnight):
 
-* area-based maps (contour polygons, rasters) are read just outside the
-  outline of every residential building: the loudest value becomes the
-  building's level, located at its loudest facade;
+* area-based maps (contour polygons, rasters) are read along the outline of
+  every residential building (its facades): the loudest value becomes the
+  building's level, located at its loudest facade. The maps also carry
+  values inside building outlines (an empty raster cell means "below the
+  lowest mapped band", not "building"), so no distance to the wall is
+  needed; reading further out would reach into the street space and
+  overstate the facade level;
 * facade level points (e.g. Berlin) are bundled onto the residential building
   they lie at: its loudest point becomes the building's level and location.
 
@@ -23,11 +27,7 @@ import shapely
 
 from Model.NoiseLayer import METRIC_CRS, POINT, NoiseLayer
 
-# Distances outside the building outline at which area-based maps are read:
-# close to the wall and one 10 m raster cell further out (the cells of the
-# building itself may carry no value)
-FACADE_OFFSETS_M = (2.0, 7.0)
-# Spacing of the sample points along the facade
+# Spacing of the sample points along the facades
 FACADE_STEP_M = 5.0
 # Maximum distance of a facade level point from the outline of its building
 POINT_BUILDING_DISTANCE_M = 5.0
@@ -93,13 +93,9 @@ class BuildingNoise:
         if buildings.empty or layer.size == 0:
             return empty
 
-        rings = []
-        owners = []
-        for offset in FACADE_OFFSETS_M:
-            rings.append(shapely.get_exterior_ring(shapely.buffer(buildings.geometry.to_numpy(), offset)))
-            owners.append(buildings["building_id"].to_numpy())
-        owner, points = BuildingNoise._sample_along(np.concatenate(rings), FACADE_STEP_M)
-        owner = np.concatenate(owners)[owner]
+        rings = shapely.get_exterior_ring(buildings.geometry.to_numpy())
+        owner, points = BuildingNoise._sample_along(rings, FACADE_STEP_M)
+        owner = buildings["building_id"].to_numpy()[owner]
 
         levels = layer.levels_at(points)
 

@@ -24,8 +24,8 @@ class FacadeLevelsFromContoursTests(unittest.TestCase):
         noise = BuildingNoise.from_layers({"lden": LOUD_ZONE}, houses).set_index("osm_id")
 
         self.assertEqual(noise["noise_lden_db"].to_dict(), {0: 70.0, 1: 60.0})
-        # Located at the loudest facade, close to the street
-        self.assertLess(noise.loc[0, "facade_lden"].y, 15)
+        # Located at the loudest facade: the front wall, facing the street
+        self.assertEqual(noise.loc[0, "facade_lden"].y, 15)
         # The geometry is the building outline
         self.assertTrue(noise.geometry[0].equals(box(10, 15, 30, 35)))
 
@@ -63,7 +63,7 @@ class FacadeLevelsFromRasterTests(unittest.TestCase):
     def test_facades_read_the_raster_next_to_the_outline(self):
         houses = buildings(
             box(20, 15, 40, 35),      # front facade reaches the 70 dB cells
-            box(100, 30, 120, 38),    # its own cells are empty, the cells around are 60 dB
+            box(100, 30, 120, 38),    # empty cells inside, 60 dB cells at its side walls
             box(160, 70, 180, 90),    # outside the mapped area
         )
 
