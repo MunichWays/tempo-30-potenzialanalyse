@@ -82,6 +82,21 @@ class SegmentNoiseTests(unittest.TestCase):
 
         self.assertEqual(result["noise_lden_loud_buildings"].fillna(0).sum(), 1)
 
+    def test_driveways_and_bus_bays_do_not_take_buildings_from_the_main_road(self):
+        main_road = LineString([(0, 0), (200, 0)])
+        bus_bay = LineString([(0, 8), (60, 8)])          # between the houses and the road
+        driveway = LineString([(80, 9), (120, 9)])
+        segments = streets(main_road, bus_bay, driveway)
+        segments["highway"] = ["secondary", "bus_stop", "service"]
+        houses = buildings(box(10, 15, 30, 35), box(90, 15, 110, 35))
+
+        result, noise = evaluate(segments, {"lden": LOUD_ZONE}, houses)
+
+        self.assertEqual(noise["segment_lden"].tolist(), [0, 0])
+        self.assertEqual(result["noise_lden_loud_buildings"][0], 2)
+        self.assertTrue(math.isnan(result["noise_lden_max"][1]))
+        self.assertTrue(math.isnan(result["noise_lden_max"][2]))
+
     def test_wgs84_streets_keep_their_crs(self):
         segments = streets(STREET).to_crs("EPSG:4326")
         segments.index = [42]
