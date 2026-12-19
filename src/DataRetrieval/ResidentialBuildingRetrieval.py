@@ -35,12 +35,17 @@ MIN_AREA_M2 = 40.0
 MAX_SINGLE_QUERY_DEG = 0.2
 TILE_DEG = 0.08
 
+# Buildings change slowly: cached outlines are used for this many days before
+# they are queried again (keeps the load on the public Overpass servers low)
+MAX_AGE_DAYS = 90
+
 
 class ResidentialBuildingRetrieval:
     DATATYPE = "residential_buildings"
 
-    def __init__(self, timeout: int = 600):
+    def __init__(self, timeout: int = 600, max_age_days: float = MAX_AGE_DAYS):
         self.timeout = timeout
+        self.max_age_days = max_age_days
         self.datacache = OSMDataCache(datatype=self.DATATYPE)
 
     def fetch(
@@ -53,14 +58,25 @@ class ResidentialBuildingRetrieval:
         regions are queried in tiles (one query for a whole city is too heavy
         for the public Overpass servers); then ``region_polygon`` (WGS84) is
         needed to keep only the buildings of the region.
+
+        Cached outlines are used for ``max_age_days``, then queried again. If
+        that fails, the old outlines are used (with a warning).
         """
         data = self.datacache.load_file_from_cache(region_definition)
-        if data is not None:
-            print("Using cached data for residential buildings")
+        age = self.datacache.age_days(data, region_definition) if data is not None else None
+        if age is not None and age <= self.max_age_days:
+            print(f"Using cached data for residential buildings ({age:.0f} days old)")
         else:
-            data = self._query(region_definition, region_polygon)
-            self.datacache.store_data(data=data, region_definition=region_definition)
-            self.datacache.clear_tiles(region_definition)
+            try:
+                fresh = self._query(region_definition, region_polygon)
+            except RuntimeError as exc:
+                if data is None:
+                    raise
+                print(f"WARNING: Updating the residential buildings failed, using the cached ones ({age:.0f} days old): {exc}")
+            else:
+                data = OSMDataCache.stamp(fresh)
+                self.datacache.store_data(data=data, region_definition=region_definition)
+                self.datacache.clear_tiles(region_definition)
 
         buildings = self.parse(data)
         if region_polygon is not None and not buildings.empty:
@@ -81,7 +97,7 @@ class ResidentialBuildingRetrieval:
         elements = {}
         failed = []
         for number, tile in enumerate(tiles, start=1):
-            data = self.datacache.load_tile(region_definition, tile)
+            data = self.datacache.load_tile(region_definition, tile, self.max_age_days)
             if data is None:
                 print(f"Querying Overpass API for residential buildings, tile {number}/{len(tiles)} ...")
                 bbox_region = RegionDefinition(key="tile", display_name="tile", bbox=tile)

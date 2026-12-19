@@ -44,9 +44,29 @@ jobs:
           restore-keys: |
             noise-
 
+      # Residential building outlines change slowly: the pipeline queries them
+      # again only when the cached ones are older than 90 days
+      # (ResidentialBuildingRetrieval.MAX_AGE_DAYS). The cache carries them
+      # from run to run, including the tiles of an incomplete query.
+      - name: Restore residential buildings
+        uses: actions/cache/restore@v4
+        with:
+          path: overpass_cache/residential_buildings_*
+          key: residential-buildings-${{ github.workflow }}-none
+          restore-keys: |
+            residential-buildings-${{ github.workflow }}-
+
       - name: Run src/main.py
         run: |
           python src/main.py Potsdam
+
+      # Saved under the hash of the files: an unchanged cache is not stored again
+      - name: Save residential buildings
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: overpass_cache/residential_buildings_*
+          key: residential-buildings-${{ github.workflow }}-${{ hashFiles('overpass_cache/residential_buildings_*', 'overpass_cache/residential_buildings_*/*') }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

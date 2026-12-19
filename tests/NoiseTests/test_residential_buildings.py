@@ -1,7 +1,9 @@
 import contextlib
 import io
+import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -120,6 +122,72 @@ class ResidentialBuildingRetrievalTests(unittest.TestCase):
         self.assertEqual(len(buildings), tile_count)
         self.assertFalse(tile_dir.exists())
         self.assertTrue((self.cache_dir / "residential_buildings_grossstadt.json").exists())
+
+class CacheAgeTests(unittest.TestCase):
+    REGION = RegionDefinition(key="kleinstadt", display_name="Kleinstadt", osm_relation_id=1)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = OSMDataCache("residential_buildings", cache_dir=Path(tmp.name))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def retrieval(self, max_age_days=90):
+        retrieval = ResidentialBuildingRetrieval(max_age_days=max_age_days)
+        retrieval.datacache = self.cache
+        return retrieval
+
+    def cache_buildings(self, days_old, *elements):
+        fetched = datetime.now(timezone.utc) - timedelta(days=days_old)
+        self.cache.store_data({"elements": list(elements), "fetched_at": fetched.isoformat()}, self.REGION)
+
+    def test_recent_cache_is_used_without_querying(self):
+        self.cache_buildings(30, way(1, 11.35, 48.05, 12))
+        with patch.object(RegionBoundaryRetrieval, "_fetch_raw") as overpass:
+            buildings = self.retrieval().fetch(self.REGION)
+        overpass.assert_not_called()
+        self.assertEqual(buildings["osm_id"].tolist(), [1])
+
+    def test_old_cache_is_queried_again_and_replaced(self):
+        self.cache_buildings(100, way(1, 11.35, 48.05, 12))
+        with patch.object(RegionBoundaryRetrieval, "_fetch_raw", return_value={"elements": [way(2, 11.35, 48.05, 12)]}):
+            buildings = self.retrieval().fetch(self.REGION)
+
+        self.assertEqual(buildings["osm_id"].tolist(), [2])
+        stored = self.cache.load_file_from_cache(self.REGION)
+        self.assertLess(self.cache.age_days(stored, self.REGION), 1)
+
+    def test_failed_update_falls_back_to_the_old_cache(self):
+        self.cache_buildings(100, way(1, 11.35, 48.05, 12))
+        with patch.object(RegionBoundaryRetrieval, "_fetch_raw", side_effect=RuntimeError("Overpass down")):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                buildings = self.retrieval().fetch(self.REGION)
+
+        self.assertEqual(buildings["osm_id"].tolist(), [1])
+        self.assertIn("WARNING", output.getvalue())
+
+    def test_without_any_cache_a_failure_is_raised(self):
+        with patch.object(RegionBoundaryRetrieval, "_fetch_raw", side_effect=RuntimeError("Overpass down")):
+            with self.assertRaises(RuntimeError):
+                self.retrieval().fetch(self.REGION)
+
+    def test_cache_without_fetch_time_counts_from_the_file_date(self):
+        self.cache.store_data({"elements": [way(1, 11.35, 48.05, 12)]}, self.REGION)
+        old = (datetime.now() - timedelta(days=100)).timestamp()
+        os.utime(self.cache._cache_path(self.REGION), (old, old))
+        with patch.object(RegionBoundaryRetrieval, "_fetch_raw", return_value={"elements": []}) as overpass:
+            self.retrieval().fetch(self.REGION)
+        overpass.assert_called_once()
+
+    def test_old_tiles_are_queried_again(self):
+        tile = (48.0, 11.3, 48.08, 11.38)
+        self.cache.store_tile({"elements": []}, self.REGION, tile)
+        old = (datetime.now() - timedelta(days=100)).timestamp()
+        os.utime(self.cache._tile_path(self.REGION, tile), (old, old))
+
+        self.assertIsNone(self.cache.load_tile(self.REGION, tile, max_age_days=90))
+        self.assertEqual(self.cache.load_tile(self.REGION, tile), {"elements": []})
+
 
 if __name__ == "__main__":
     unittest.main()
