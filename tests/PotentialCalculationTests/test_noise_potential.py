@@ -28,14 +28,14 @@ class NoisePotentialTests(unittest.TestCase):
 
         self.assertEqual(result.street_ids, [1, 2])
 
-    def test_any_indicator_and_both_data_kinds_count(self):
+    def test_any_indicator_counts(self):
         gdf = streets(
             osm_id=[1, 2, 3, 4],
             noise_lden_loud_buildings=[0, 0, 2, 0],
-            noise_lnight_loud_points=[3, 2, 0, float("nan")],
+            noise_lnight_loud_buildings=[3, 1, 0, float("nan")],
         )
 
-        result = NoisePotential.find_tempo50_segments_with_high_noise(gdf, min_buildings=2, min_points=3)
+        result = NoisePotential.find_tempo50_segments_with_high_noise(gdf, min_buildings=2)
 
         self.assertEqual(sorted(result.street_ids), [1, 3])
 

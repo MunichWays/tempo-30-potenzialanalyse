@@ -16,8 +16,8 @@ from DataRetrieval.RegionBoundaryRetrieval import RegionBoundaryRetrieval
 from DataRetrieval.SegmentRetrieval import SegmentRetrieval
 from DataRetrieval.SpecificBuildingRetrieval import SpecificBuildingRetrieval
 from DataRetrieval.ZebraCrossingRetrieval import ZebraCrossingRetrieval
-from NoiseAnnotation import NoiseAnnotation
 from NoiseSourceStorage import NoiseSourceStorage
+from BuildingNoise import BuildingNoise
 from PotentialCalculation.GapPotential import Tempo50GapPotential
 from PotentialCalculation.NoisePotential import NoisePotential
 from Model.PotentialCalculationResult import PotentialCalculationResult
@@ -25,6 +25,7 @@ from PotentialCalculation.ProximityPotential import ProximityPotential
 from PotentialCalculation.ZebraPotential import ZebraPotential
 from Model.RegionDefinition import RegionDefinition
 from RegionStorage import RegionStorage
+from SegmentNoise import SegmentNoise
 from SpeedAnnotationUpdater import SpeedAnnotationUpdater
 
 
@@ -81,9 +82,9 @@ class RetrievedData:
     crashes: dict[int, gpd.GeoDataFrame] | None = None
     noise: dict[str, NoiseLayer] | None = None
     residential_buildings: gpd.GeoDataFrame | None = None
-    # Buildings / facade points above a noise threshold next to a segment
-    # (NoiseAnnotation.loud_sources); marked in annotate_potential
-    loud_noise_sources: gpd.GeoDataFrame | None = None
+    # Noise level per residential building (BuildingNoise), assigned to the
+    # street segments (SegmentNoise); marked in annotate_potential
+    building_noise: gpd.GeoDataFrame | None = None
 
 
 @dataclass
@@ -145,9 +146,9 @@ def retrieve_residential_buildings(
     noise: dict[str, NoiseLayer] | None,
 ) -> gpd.GeoDataFrame | None:
     """
-    Residential building outlines: area-based noise maps (contours, rasters)
-    are read at their facades, and loud facade points are bundled per
-    building for the export. Failures skip area-based layers and the bundling.
+    Residential building outlines: noise is evaluated per residential
+    building (area-based maps are read at their facades, facade level points
+    are bundled per building). Failures skip the noise criterion.
     """
     if not noise:
         return None
@@ -155,15 +156,18 @@ def retrieve_residential_buildings(
         region_polygon = RegionBoundaryRetrieval().fetch_region_polygon(region)
         return ResidentialBuildingRetrieval().fetch(region, region_polygon)
     except Exception as exc:
-        print(f"WARNING: Residential buildings not available, area-based noise skipped: {exc}")
+        print(f"WARNING: Residential buildings not available, noise criterion skipped: {exc}")
         return None
 
 
 def annotate_noise(data: RetrievedData) -> None:
-    """Add the noise exposure columns (noise_<indicator>_*) to the street segments."""
-    data.streets, data.loud_noise_sources = NoiseAnnotation.annotate_with_sources(
-        data.streets, data.noise, data.residential_buildings
-    )
+    """
+    Noise evaluation in two steps: the level at every residential building
+    (BuildingNoise), then the buildings assigned to the street segments with
+    the per-segment columns noise_<indicator>_* (SegmentNoise).
+    """
+    data.building_noise = BuildingNoise.from_layers(data.noise, data.residential_buildings)
+    data.streets, data.building_noise = SegmentNoise.assign(data.streets, data.building_noise)
 
 
 def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationResult]:
@@ -190,7 +194,7 @@ def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationRe
     if data.noise:
         results["noise"] = NoisePotential.find_tempo50_segments_with_high_noise(
             streets_gdf=data.streets,
-            loud_sources=data.loud_noise_sources
+            building_noise=data.building_noise
         )
     return results
 
@@ -209,12 +213,9 @@ def annotate_potential(
             results[key].opt_source_ids
         )
 
-    # Loud buildings / facade points: all of them are exported, marked like
-    # the other potential sources (needs the segment rows of data.streets)
-    data.loud_noise_sources = NoiseAnnotation.by_building(
-        NoisePotential.mark_sources(data.streets, data.loud_noise_sources),
-        data.residential_buildings,
-    )
+    # Buildings with noise data, marked like the other potential sources
+    # (needs the segment rows of data.streets)
+    data.building_noise = NoisePotential.mark_sources(data.streets, data.building_noise)
 
     streets = SpeedAnnotationUpdater.annotate_gdf_with_potential_type(
         data.streets,
@@ -261,7 +262,7 @@ def export_results(
         output_root=export_root,
         crash_data=crashes,
         noise_data=data.noise,
-        loud_noise_sources=data.loud_noise_sources
+        building_noise=data.building_noise
     )
 
     if render_plots:
