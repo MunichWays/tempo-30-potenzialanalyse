@@ -90,7 +90,7 @@ class LoudSourceCandidateTests(unittest.TestCase):
     def test_marked_sources_name_their_street(self):
         marked = NoisePotential.mark_sources(self.streets, self.sources)
         self.assertEqual(marked["potential_candidate"].tolist(), [True, False, True, False, False])
-        self.assertEqual(marked["street"].tolist(), ["A", "B", "C", "D", "A"])
+        self.assertEqual(marked["noise_street"].tolist(), ["A", "B", "C", "D", "A"])
 
     def test_no_sources(self):
         self.assertIsNone(NoisePotential.mark_sources(self.streets, None))

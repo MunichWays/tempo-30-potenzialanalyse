@@ -156,11 +156,12 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         north_east = offset(*street.end, east_m=10, north_m=20)
         self._noise_bands.append((level_db, box(*south_west, *north_east)))
 
-    def houses_next_to(self, street: Street, count: int = 2):
+    def houses_next_to(self, street: Street, count: int = 2, addresses: list[tuple[str, str]] | None = None):
         """Residential buildings along the north side of the street, 10-18 m from its centre line."""
-        for _ in range(count):
+        for number in range(count):
             self.world.add_residential_building(
-                offset(*street.start, east_m=street.next_free_spot(), north_m=14), size_m=8
+                offset(*street.start, east_m=street.next_free_spot(), north_m=14), size_m=8,
+                address=addresses[number] if addresses else None,
             )
 
     def _noise_sources(self) -> tuple[NoiseSourceConfig, ...]:
@@ -553,7 +554,7 @@ class NoisePotentialTests(PipelineEndToEndTestCase):
     def test_loud_street_with_houses_gives_noise_potential(self):
         loud_street = self.a_tempo50_street(name="Laute Straße")
         self.a_noise_band_along(loud_street, 70)
-        self.houses_next_to(loud_street)
+        self.houses_next_to(loud_street, addresses=[("Laute Straße", "12a"), None])
         quiet_street = self.a_tempo50_street(name="Leisere Straße")
         self.a_noise_band_along(quiet_street, 60)
         self.houses_next_to(quiet_street)
@@ -574,11 +575,13 @@ class NoisePotentialTests(PipelineEndToEndTestCase):
             [60, 70],
         )
         self.assertEqual(self.geojson["noise_lden"]["attribution"], "Testlärmkarte")
-        # Only the loud houses are exported, with their facade level and street
+        # Only the loud houses are exported, with their facade level, the street
+        # they are loud from and their address where it is mapped
         loud_houses = [f["properties"] for f in self.geojson["noise_buildings"]["features"]]
-        self.assertEqual(
-            [(h["noise_lden_db"], h["street"], h["potential_candidate"]) for h in loud_houses],
-            [(70, "Laute Straße", True)] * 2,
+        self.assertCountEqual(
+            [(h["noise_lden_db"], h["noise_street"], h["potential_candidate"],
+              h.get("street"), h.get("housenumber")) for h in loud_houses],
+            [(70, "Laute Straße", True, "Laute Straße", "12a"), (70, "Laute Straße", True, None, None)],
         )
         self.assertTrue(all(f["geometry"]["type"] == "Polygon" for f in self.geojson["noise_buildings"]["features"]))
         self.assertEqual(self.geojson["noise_buildings"]["attribution"], "Testlärmkarte")

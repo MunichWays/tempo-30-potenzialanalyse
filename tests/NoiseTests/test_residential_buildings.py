@@ -55,6 +55,15 @@ class ResidentialBuildingRetrievalTests(unittest.TestCase):
         self.assertEqual(sorted(buildings["osm_id"]), [1, 3])
         self.assertTrue((buildings.geom_type == "Polygon").all())
 
+    def test_the_address_mapped_on_the_building_is_kept(self):
+        with_address = way(1, 11.30, 48.16, 12)
+        with_address["tags"].update({"addr:street": "Lindwurmstraße", "addr:housenumber": "12a"})
+
+        buildings = ResidentialBuildingRetrieval.parse({"elements": [with_address, way(2, 11.31, 48.16, 12)]})
+
+        self.assertEqual(buildings[["street", "housenumber"]].values.tolist(),
+                         [["Lindwurmstraße", "12a"], [None, None]])
+
     def test_small_regions_are_queried_at_once(self):
         self.assertEqual(ResidentialBuildingRetrieval.tiles(box(11.25, 48.14, 11.41, 48.28)), [])
 

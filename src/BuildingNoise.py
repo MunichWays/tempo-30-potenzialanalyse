@@ -42,7 +42,7 @@ class BuildingNoise:
         """
         One row per residential building with data in at least one indicator:
 
-        * ``osm_id`` of the building,
+        * ``osm_id`` and address (``street``, ``housenumber``) of the building,
         * ``noise_<ind>_db``: level at its loudest facade (NaN = no data: not
           mapped, or below the lowest mapped band / pre-filtered value),
         * ``facade_<ind>``: location of that facade (shapely point, EPSG:25832),
@@ -72,8 +72,9 @@ class BuildingNoise:
 
         table = pd.concat(per_indicator, axis=1)        # outer join on building_id
         positions = table.index.to_numpy(dtype=np.int64)
-        table.insert(0, "osm_id", buildings_gdf["osm_id"].to_numpy()[positions]
-                     if "osm_id" in buildings_gdf.columns else pd.NA)
+        for position, column in enumerate(("osm_id", "street", "housenumber")):
+            table.insert(position, column, buildings_gdf[column].to_numpy()[positions]
+                         if column in buildings_gdf.columns else None)
         geometry = gpd.GeoSeries(buildings_gdf.geometry.to_numpy()[positions], crs=buildings_gdf.crs)
         return gpd.GeoDataFrame(
             table.reset_index(drop=True), geometry=geometry.to_crs(METRIC_CRS).to_numpy(), crs=METRIC_CRS

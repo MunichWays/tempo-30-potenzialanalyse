@@ -56,14 +56,18 @@ class GeoJsonCreator:
                 noise_attribution[f"noise_{indicator}"] = layer.attribution
 
         # Every residential building above a noise threshold that is assigned
-        # to a segment, marked like the other potential sources. Only these
-        # are exported, not all residential buildings.
+        # to a segment, marked like the other potential sources, with the
+        # street it is loud from (noise_street) and its address (street,
+        # housenumber, as for the other buildings). Only these are exported,
+        # not all residential buildings.
         if building_noise is not None:
             loud_buildings = building_noise[NoisePotential.loud(building_noise)]
             if not loud_buildings.empty:
                 levels = [c for c in loud_buildings.columns if c.startswith("noise_") and c.endswith("_db")]
                 export_data_dict["noise_buildings"] = gpd.GeoDataFrame(
-                    loud_buildings[["osm_id", *levels, "street", "potential_candidate"]].round({c: 1 for c in levels}),
+                    loud_buildings[[
+                        "osm_id", *levels, "noise_street", "potential_candidate", "street", "housenumber",
+                    ]].round({c: 1 for c in levels}),
                     geometry=loud_buildings.geometry,
                     crs=loud_buildings.crs,
                 )

@@ -107,12 +107,12 @@ class NoisePotential:
         streets_gdf: gpd.GeoDataFrame,
         building_noise: gpd.GeoDataFrame | None,
     ) -> gpd.GeoDataFrame | None:
-        """The buildings with ``potential_candidate`` and the name of their street (``street``)."""
+        """The buildings with ``potential_candidate`` and the name of the segment they belong to (``noise_street``)."""
         if building_noise is None:
             return None
         marked = building_noise.copy()
         candidate, segment = NoisePotential.candidates(streets_gdf, marked)
         marked["potential_candidate"] = candidate.astype(bool)
         names = streets_gdf["name"] if "name" in streets_gdf.columns else pd.Series(None, index=streets_gdf.index)
-        marked["street"] = segment.map(names).astype(object).where(segment.notna(), None)
+        marked["noise_street"] = segment.map(names).astype(object).where(segment.notna(), None)
         return marked

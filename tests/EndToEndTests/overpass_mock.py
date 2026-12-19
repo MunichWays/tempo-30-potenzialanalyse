@@ -138,8 +138,11 @@ class OverpassWorld:
         elements.extend(corners)
         return way_id
 
-    def add_residential_building(self, coord: tuple[float, float], size_m: float = 8.0) -> int:
-        """A square house centred on ``coord``, as a way with inline geometry (``out geom``)."""
+    def add_residential_building(
+        self, coord: tuple[float, float], size_m: float = 8.0, address: tuple[str, str] | None = None
+    ) -> int:
+        """A square house centred on ``coord``, as a way with inline geometry (``out geom``);
+        ``address`` = (street, housenumber) mapped on the building."""
         half = size_m / 2
         corners = [
             offset(*coord, -half, -half), offset(*coord, half, -half),
@@ -150,7 +153,9 @@ class OverpassWorld:
             "type": "way",
             "id": way_id,
             "geometry": [{"lon": lon, "lat": lat} for lon, lat in corners + corners[:1]],
-            "tags": {"building": "house"},
+            "tags": {"building": "house", **(
+                {"addr:street": address[0], "addr:housenumber": address[1]} if address else {}
+            )},
         })
         return way_id
 

@@ -54,7 +54,8 @@ class ResidentialBuildingRetrieval:
         region_polygon: BaseGeometry | None = None,
     ) -> gpd.GeoDataFrame:
         """
-        Building outlines (EPSG:4326) with columns osm_id and building. Large
+        Building outlines (EPSG:4326) with columns osm_id, building and the
+        address where it is mapped on the building (street, housenumber). Large
         regions are queried in tiles (one query for a whole city is too heavy
         for the public Overpass servers); then ``region_polygon`` (WGS84) is
         needed to keep only the buildings of the region.
@@ -165,9 +166,17 @@ class ResidentialBuildingRetrieval:
                     continue
             else:
                 continue
-            records.append({"osm_id": element["id"], "building": tags.get("building"), "geometry": polygon})
+            records.append({
+                "osm_id": element["id"],
+                "building": tags.get("building"),
+                "street": tags.get("addr:street"),
+                "housenumber": tags.get("addr:housenumber"),
+                "geometry": polygon,
+            })
 
-        buildings = gpd.GeoDataFrame(records, columns=["osm_id", "building", "geometry"], crs="EPSG:4326")
+        buildings = gpd.GeoDataFrame(
+            records, columns=["osm_id", "building", "street", "housenumber", "geometry"], crs="EPSG:4326"
+        )
         if buildings.empty:
             return buildings
 
