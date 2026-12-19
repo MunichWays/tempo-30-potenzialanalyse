@@ -8,6 +8,7 @@ from pathlib import Path
 from DataOutput.PlaygroundConsolidation import PlaygroundConsolidation
 from DataRetrieval.CrashDataRetrieval import SOURCE_ATTRIBUTION
 from Model.NoiseLayer import POLYGON, NoiseLayer
+from NoiseAnnotation import BUILDING
 
 class GeoJsonCreator:
     def create_geojson_layer_files(
@@ -18,7 +19,8 @@ class GeoJsonCreator:
         building_data,
         output_root: Path = Path("./GEOJSON_EXPORT"),
         crash_data: dict[int, gpd.GeoDataFrame] | None = None,
-        noise_data: dict[str, NoiseLayer] | None = None
+        noise_data: dict[str, NoiseLayer] | None = None,
+        loud_noise_sources: gpd.GeoDataFrame | None = None
     ):
         export_dir = Path(output_root) / folder_name
         export_dir.mkdir(parents=True, exist_ok=True)
@@ -52,6 +54,22 @@ class GeoJsonCreator:
             if layer.kind == POLYGON:
                 export_data_dict[f"noise_{indicator}"] = layer.features[["level_db", "geometry"]].copy()
                 noise_attribution[f"noise_{indicator}"] = layer.attribution
+
+        # Every residential building above a noise threshold next to a segment
+        # (facade points bundled per building), marked like the other
+        # potential sources. Only these are exported, not all buildings.
+        if loud_noise_sources is not None:
+            loud_buildings = loud_noise_sources[loud_noise_sources["kind"] == BUILDING]
+            if not loud_buildings.empty:
+                export_data_dict["noise_buildings"] = loud_buildings[[
+                    "osm_id",
+                    *[c for c in loud_buildings.columns if c.startswith("noise_") and c.endswith("_db")],
+                    "street",
+                    "potential_candidate",
+                    "geometry",
+                ]].copy()
+                attributions = [layer.attribution for layer in (noise_data or {}).values() if layer.attribution]
+                noise_attribution["noise_buildings"] = "; ".join(dict.fromkeys(attributions)) or None
 
         export_data_dict["potential_streets"]["feature_type"] = \
             export_data_dict["potential_streets"]["feature_type"].map({

@@ -189,5 +189,102 @@ class FacadePointAnnotationTests(unittest.TestCase):
         self.assertEqual(result["noise_lden_loud_points"].fillna(0).sum(), 1)
 
 
+class LoudSourcesTests(unittest.TestCase):
+    def test_only_loud_buildings_next_to_a_segment_are_kept_with_both_indicators(self):
+        houses = buildings(
+            box(10, 15, 30, 35),      # loud by day (70) and by night (60)
+            box(60, 35, 80, 40),      # 60 by day, 50 by night: quiet
+            box(110, 15, 130, 35),    # loud by day only (50 at night)
+        )
+        night = contours((60.0, box(-50, -25, 100, 25)), (50.0, box(-50, 25, 250, 45)))
+        night = NoiseLayer("lnight", night.features, POLYGON)
+
+        result, sources = NoiseAnnotation.annotate_with_sources(
+            streets(STREET), {"lden": LOUD_ZONE, "lnight": night}, houses
+        )
+
+        sources = sources.sort_values("osm_id").reset_index(drop=True)
+        self.assertEqual(sources["osm_id"].tolist(), [0, 2])
+        self.assertEqual(sources["kind"].tolist(), ["building", "building"])
+        self.assertEqual(sources["noise_lden_db"].tolist(), [70.0, 70.0])
+        # Both levels are kept, also the one below its threshold
+        self.assertEqual(sources["noise_lnight_db"].tolist(), [60.0, 50.0])
+        self.assertEqual(sources["segment_lden"].tolist(), [0, 0])
+        # The building outline, not the facade sample point
+        self.assertTrue(sources.geometry.iloc[0].equals(box(10, 15, 30, 35)))
+        self.assertEqual(result["noise_lden_loud_buildings"][0], 2)
+
+    def test_loud_buildings_without_a_segment_nearby_are_left_out(self):
+        layer = contours((75.0, box(-50, 975, 250, 1025)))
+        _, sources = NoiseAnnotation.annotate_with_sources(
+            streets(STREET), {"lden": layer}, buildings(box(10, 990, 30, 1010))
+        )
+        self.assertTrue(sources.empty)
+
+    def test_facade_points_of_both_indicators_are_merged(self):
+        lden = facade_points("lden", (66.0, 50, 10), (60.0, 120, 10))
+        lnight = facade_points("lnight", (58.0, 50, 10), (56.0, 120, 10))
+
+        _, sources = NoiseAnnotation.annotate_with_sources(
+            streets(STREET), {"lden": lden, "lnight": lnight}
+        )
+
+        sources = sources.sort_values("noise_lden_db").reset_index(drop=True)
+        self.assertEqual(sources["kind"].tolist(), ["facade_point", "facade_point"])
+        self.assertEqual(sources["noise_lden_db"].tolist(), [60.0, 66.0])
+        self.assertEqual(sources["noise_lnight_db"].tolist(), [56.0, 58.0])
+        self.assertTrue(sources["osm_id"].isna().all())
+        self.assertEqual(sources.geometry.iloc[1], Point(50, 10))
+
+    def test_without_noise_layers_there_are_no_sources(self):
+        self.assertIsNone(NoiseAnnotation.annotate_with_sources(streets(STREET), None)[1])
+
+
+class BundlingByBuildingTests(unittest.TestCase):
+    def marked_points(self, *rows) -> gpd.GeoDataFrame:
+        """rows: (x, y, lden_db, lnight_db, potential_candidate, street)"""
+        return gpd.GeoDataFrame(
+            {
+                "kind": "facade_point",
+                "osm_id": None,
+                "noise_lden_db": [r[2] for r in rows],
+                "noise_lnight_db": [r[3] for r in rows],
+                "potential_candidate": [r[4] for r in rows],
+                "street": [r[5] for r in rows],
+            },
+            geometry=[Point(r[0], r[1]) for r in rows],
+            crs=METRIC_CRS,
+        )
+
+    def test_facade_points_are_bundled_onto_their_building(self):
+        houses = buildings(box(10, 15, 30, 35), box(60, 15, 80, 35))
+        points = self.marked_points(
+            (20, 14, 66.0, 54.0, True, "Hauptstraße"),     # house 0, front
+            (31, 25, 70.0, 56.0, False, "Seitenweg"),      # house 0, side: louder, no candidate
+            (70, 13, 65.5, 50.0, False, "Hauptstraße"),    # house 1
+            (200, 200, 75.0, 65.0, True, "Hauptstraße"),   # at no building
+        )
+
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            bundled = NoiseAnnotation.by_building(points, houses)
+
+        bundled = bundled.sort_values("osm_id").reset_index(drop=True)
+        self.assertEqual(bundled["kind"].tolist(), ["building", "building"])
+        self.assertEqual(bundled["osm_id"].tolist(), [0, 1])
+        self.assertEqual(bundled["noise_lden_db"].tolist(), [70.0, 65.5])
+        self.assertEqual(bundled["noise_lnight_db"].tolist(), [56.0, 50.0])
+        self.assertEqual(bundled["potential_candidate"].tolist(), [True, False])
+        # The street of the point that makes the building a candidate
+        self.assertEqual(bundled["street"].tolist(), ["Hauptstraße", "Hauptstraße"])
+        self.assertTrue(bundled.geometry.iloc[0].equals(box(10, 15, 30, 35)))
+        self.assertIn("1 of 4 loud facade points", output.getvalue())
+
+    def test_buildings_of_area_maps_are_kept_as_they_are(self):
+        houses = buildings(box(10, 15, 30, 35))
+        _, sources = NoiseAnnotation.annotate_with_sources(streets(STREET), {"lden": LOUD_ZONE}, houses)
+        marked = sources.assign(potential_candidate=True, street="Hauptstraße")
+        self.assertIs(NoiseAnnotation.by_building(marked, houses), marked)
+
+
 if __name__ == "__main__":
     unittest.main()

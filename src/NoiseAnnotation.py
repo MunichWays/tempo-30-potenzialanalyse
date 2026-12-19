@@ -20,6 +20,12 @@ Every facade point / building is assigned to its nearest street segment
 Segments without any facade data next to them get NaN: no residential building
 there, not mapped (strategic noise maps only cover major roads and
 agglomerations) or below the lowest mapped band. NaN does not mean "quiet".
+
+``annotate_with_sources`` additionally returns the loud sources themselves:
+every building / facade point at or above the threshold of at least one
+indicator that is assigned to a segment (see ``loud_sources``). After they
+are marked (``NoisePotential.mark_sources``), ``by_building`` bundles facade
+points onto the residential building they belong to.
 """
 
 import geopandas as gpd
@@ -38,6 +44,12 @@ POINT_MAX_DISTANCE_M = 40.0
 FACADE_OFFSETS_M = (2.0, 7.0)
 # Spacing of the sample points along the facade
 FACADE_STEP_M = 5.0
+# Maximum distance of a facade level point from the outline of its building
+POINT_BUILDING_DISTANCE_M = 5.0
+
+
+BUILDING = "building"
+FACADE_POINT = "facade_point"
 
 
 class NoiseAnnotation:
@@ -49,18 +61,36 @@ class NoiseAnnotation:
         *,
         point_max_distance_m: float = POINT_MAX_DISTANCE_M,
     ) -> gpd.GeoDataFrame:
+        return NoiseAnnotation.annotate_with_sources(
+            streets_gdf, noise_layers, buildings_gdf, point_max_distance_m=point_max_distance_m
+        )[0]
+
+    @staticmethod
+    def annotate_with_sources(
+        streets_gdf: gpd.GeoDataFrame,
+        noise_layers: dict[str, NoiseLayer] | None,
+        buildings_gdf: gpd.GeoDataFrame | None = None,
+        *,
+        point_max_distance_m: float = POINT_MAX_DISTANCE_M,
+    ) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame | None]:
+        """
+        The annotated street segments (index reset to 0..n-1) and the loud
+        sources next to them (``loud_sources``; None without noise data).
+        """
         if not noise_layers or streets_gdf is None or streets_gdf.empty:
-            return streets_gdf
+            return streets_gdf, None
 
         streets = streets_gdf.reset_index(drop=True).copy()
         lines = streets[["geometry"]].to_crs(METRIC_CRS)
         buildings = None
+        sources = []
 
         for indicator, layer in noise_layers.items():
             threshold = NOISE_THRESHOLDS_DB[indicator]
             if layer.kind == POINT:
                 facades = layer.features
                 count_name = f"noise_{indicator}_loud_points"
+                keys = FACADE_POINT + ":" + facades.geometry.to_wkt().reset_index(drop=True)
             else:
                 if buildings_gdf is None:
                     print(f"WARNING: No residential buildings, noise {indicator} skipped")
@@ -69,14 +99,129 @@ class NoiseAnnotation:
                     buildings = NoiseAnnotation._building_polygons(buildings_gdf)
                 facades = NoiseAnnotation.facade_levels(buildings, layer)
                 count_name = f"noise_{indicator}_loud_buildings"
+                keys = BUILDING + ":" + facades["building_id"].astype(str).reset_index(drop=True)
 
-            maximum, loud = NoiseAnnotation._from_points(
-                lines, facades, threshold, point_max_distance_m
-            )
+            segment = NoiseAnnotation._nearest_segment(lines, facades, point_max_distance_m)
+            maximum, loud = NoiseAnnotation._per_segment(lines, facades, segment, threshold)
             streets[f"noise_{indicator}_max"] = np.round(maximum, 1)
             streets[count_name] = loud
+            sources.append(pd.DataFrame({
+                "key": keys,
+                "indicator": indicator,
+                "level_db": facades["level_db"].to_numpy(),
+                "segment": segment.to_numpy(),
+                "geometry": facades.geometry.to_numpy(),
+            }))
 
-        return streets
+        return streets, NoiseAnnotation.loud_sources(sources, buildings_gdf)
+
+    # ------------------------------------------------------------------
+    # Loud sources
+    # ------------------------------------------------------------------
+    @staticmethod
+    def loud_sources(sources: list[pd.DataFrame], buildings_gdf: gpd.GeoDataFrame | None) -> gpd.GeoDataFrame:
+        """
+        One row per building / facade point that is at or above the threshold
+        of at least one indicator and assigned to a segment there:
+
+        * ``kind``: ``building`` or ``facade_point``; ``osm_id`` of buildings,
+        * ``noise_<ind>_db``: facade level per indicator (NaN = no data / not
+          mapped, also for levels below the threshold of a pre-filtered source),
+        * ``segment_<ind>``: row of the street segment it is assigned to,
+        * geometry (EPSG:25832): building outline or facade point.
+        """
+        columns = ["kind", "osm_id"] + [
+            column for indicator in NOISE_THRESHOLDS_DB
+            for column in (f"noise_{indicator}_db", f"segment_{indicator}")
+        ]
+        long = pd.concat(sources, ignore_index=True) if sources else pd.DataFrame()
+        if long.empty:
+            return gpd.GeoDataFrame(columns=[*columns, "geometry"], geometry="geometry", crs=METRIC_CRS)
+
+        long["loud"] = (
+            long["level_db"] >= long["indicator"].map(NOISE_THRESHOLDS_DB)
+        ) & long["segment"].notna()
+        loud_keys = long.loc[long["loud"], "key"].unique()
+        long = long[long["key"].isin(loud_keys)]
+
+        wide = long.pivot_table(index="key", columns="indicator", values=["level_db", "segment"], aggfunc="first")
+        table = pd.DataFrame(index=wide.index)
+        table["kind"] = [key.split(":", 1)[0] for key in table.index]
+        for indicator in NOISE_THRESHOLDS_DB:
+            table[f"noise_{indicator}_db"] = (
+                np.round(wide["level_db"][indicator], 1) if ("level_db", indicator) in wide else np.nan
+            )
+            table[f"segment_{indicator}"] = (
+                wide["segment"][indicator].astype("Int64") if ("segment", indicator) in wide else pd.NA
+            )
+
+        geometry = long.drop_duplicates("key").set_index("key")["geometry"].reindex(table.index)
+        table["osm_id"] = pd.NA
+        is_building = table["kind"] == BUILDING
+        if is_building.any() and buildings_gdf is not None:
+            positions = np.array([int(key.split(":", 1)[1]) for key in table.index[is_building]])
+            outlines = gpd.GeoSeries(buildings_gdf.geometry.to_numpy()[positions], crs=buildings_gdf.crs)
+            geometry[is_building.to_numpy()] = outlines.to_crs(METRIC_CRS).to_numpy()
+            if "osm_id" in buildings_gdf.columns:
+                table.loc[is_building, "osm_id"] = buildings_gdf["osm_id"].to_numpy()[positions]
+
+        return gpd.GeoDataFrame(
+            table[columns].reset_index(drop=True),
+            geometry=geometry.to_numpy(),
+            crs=METRIC_CRS,
+        )
+
+    @staticmethod
+    def by_building(sources: gpd.GeoDataFrame | None, buildings_gdf: gpd.GeoDataFrame | None) -> gpd.GeoDataFrame | None:
+        """
+        Marked loud sources (``potential_candidate``, ``street``) with every
+        facade point bundled onto the residential building it lies at (within
+        ``POINT_BUILDING_DISTANCE_M``): one row per building with the highest
+        level per indicator, a candidate if any of its points is one, and the
+        street of a candidate point (otherwise of its loudest point). Facade
+        points at no residential building are left out.
+        """
+        if sources is None:
+            return None
+        is_point = sources["kind"] == FACADE_POINT
+        if not is_point.any():
+            return sources
+        buildings = sources[~is_point]
+        points = sources[is_point]
+        if buildings_gdf is None or buildings_gdf.empty:
+            print(f"WARNING: No residential buildings, {len(points):,} loud facade points not bundled")
+            return buildings
+
+        outlines = NoiseAnnotation._building_polygons(buildings_gdf)
+        joined = gpd.sjoin_nearest(
+            points[["geometry"]].to_crs(METRIC_CRS), outlines[["building_id", "geometry"]],
+            how="inner", max_distance=POINT_BUILDING_DISTANCE_M,
+        )
+        joined = joined[~joined.index.duplicated(keep="first")]
+        unmatched = len(points) - len(joined)
+        if unmatched:
+            print(f"Noise: {unmatched:,} of {len(points):,} loud facade points are at no residential building")
+        points = points.loc[joined.index].assign(building_id=joined["building_id"].to_numpy())
+
+        levels = [c for c in points.columns if c.startswith("noise_") and c.endswith("_db")]
+        rank = points.assign(
+            _rank=points["potential_candidate"].astype(int) * 1000 + points[levels].max(axis=1).fillna(0)
+        ).sort_values("_rank", ascending=False)
+        grouped = rank.groupby("building_id", sort=False)
+        bundled = grouped[levels].max()
+        bundled["potential_candidate"] = grouped["potential_candidate"].any()
+        bundled["street"] = grouped["street"].first()
+        positions = bundled.index.to_numpy()
+        bundled["kind"] = BUILDING
+        bundled["osm_id"] = (
+            buildings_gdf["osm_id"].to_numpy()[positions] if "osm_id" in buildings_gdf.columns else pd.NA
+        )
+        geometry = gpd.GeoSeries(buildings_gdf.geometry.to_numpy()[positions], crs=buildings_gdf.crs).to_crs(sources.crs)
+        bundled = gpd.GeoDataFrame(bundled.reset_index(drop=True), geometry=geometry.to_numpy(), crs=sources.crs)
+        return gpd.GeoDataFrame(
+            pd.concat([buildings, bundled[[c for c in buildings.columns if c in bundled.columns]]], ignore_index=True),
+            geometry="geometry", crs=sources.crs,
+        )
 
     # ------------------------------------------------------------------
     # Facade levels of buildings
@@ -138,23 +283,27 @@ class NoiseAnnotation:
     # Facade points -> street segments
     # ------------------------------------------------------------------
     @staticmethod
-    def _from_points(lines, points, threshold, max_distance_m):
-        nan = np.full(len(lines), np.nan)
+    def _nearest_segment(lines, points, max_distance_m) -> pd.Series:
+        """Row of the nearest segment within ``max_distance_m`` per point (NaN if none), in point order."""
+        points = points.reset_index(drop=True)
         if points.empty:
-            return nan, nan
-
-        joined = gpd.sjoin_nearest(
-            points[["level_db", "geometry"]],
-            lines,
-            how="inner",
-            max_distance=max_distance_m,
-        )
+            return pd.Series(np.nan, index=points.index)
+        joined = gpd.sjoin_nearest(points[["geometry"]], lines, how="inner", max_distance=max_distance_m)
         # A point equally close to two segments (e.g. at a junction) is returned
         # twice; assign it to one segment only so it is not counted twice
         joined = joined[~joined.index.duplicated(keep="first")]
-        maximum = joined.groupby("index_right")["level_db"].max().reindex(lines.index)
+        return joined["index_right"].reindex(points.index).astype(float)
+
+    @staticmethod
+    def _per_segment(lines, points, segment, threshold):
+        nan = np.full(len(lines), np.nan)
+        if points.empty:
+            return nan, nan
+        assigned = pd.DataFrame({"segment": segment.to_numpy(), "level_db": points["level_db"].to_numpy()})
+        assigned = assigned.dropna(subset=["segment"])
+        maximum = assigned.groupby("segment")["level_db"].max().reindex(lines.index)
         loud = (
-            joined[joined["level_db"] >= threshold].groupby("index_right").size()
+            assigned[assigned["level_db"] >= threshold].groupby("segment").size()
             .reindex(lines.index)
         )
         loud = loud.where(maximum.isna(), loud.fillna(0))

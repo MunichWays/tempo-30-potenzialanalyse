@@ -264,8 +264,9 @@ class PipelineEndToEndTestCase(unittest.TestCase):
             self.crash_layers.keys(),
             [f"crashes_{year}" for year in sorted(self.unfallatlas.crashes)[-3:]],
         )
+        # noise_buildings only exists when there are loud buildings (checked per scenario)
         self.assertCountEqual(
-            self.geojson.keys() - self.crash_layers.keys(),
+            self.geojson.keys() - self.crash_layers.keys() - {"noise_buildings"},
             ["potential_streets", "streets_and_limit", "zebra", *BUILDING_CONFIGS.keys(),
              *expected_noise_layers],
         )
@@ -573,6 +574,14 @@ class NoisePotentialTests(PipelineEndToEndTestCase):
             [60, 70],
         )
         self.assertEqual(self.geojson["noise_lden"]["attribution"], "Testlärmkarte")
+        # Only the loud houses are exported, with their facade level and street
+        loud_houses = [f["properties"] for f in self.geojson["noise_buildings"]["features"]]
+        self.assertEqual(
+            [(h["noise_lden_db"], h["street"], h["potential_candidate"]) for h in loud_houses],
+            [(70, "Laute Straße", True)] * 2,
+        )
+        self.assertTrue(all(f["geometry"]["type"] == "Polygon" for f in self.geojson["noise_buildings"]["features"]))
+        self.assertEqual(self.geojson["noise_buildings"]["attribution"], "Testlärmkarte")
 
     def test_loud_street_without_houses_gives_no_potential(self):
         street = self.a_tempo50_street(name="Ausfallstraße")
@@ -595,6 +604,9 @@ class NoisePotentialTests(PipelineEndToEndTestCase):
         self.run_pipeline()
 
         self.assert_potential_streets_are({})
+        # The loud house is still exported, but not marked as source
+        (house,) = self.geojson["noise_buildings"]["features"]
+        self.assertFalse(house["properties"]["potential_candidate"])
 
     def test_noise_and_school_give_multifactor_potential(self):
         street = self.a_tempo50_street()
