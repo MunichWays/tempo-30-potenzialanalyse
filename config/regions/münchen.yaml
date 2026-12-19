@@ -1,4 +1,4 @@
 display_name: "München"
 
-# Lärmquelle: data/non_osm_sources/noise/<name>.yaml
+# Lärmquelle: config/non_osm_sources/noise/<name>.yaml
 noise: lfu_bayern_ballungsraeume_2022

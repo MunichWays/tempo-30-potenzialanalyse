@@ -121,7 +121,7 @@ def retrieve_crashes(
 def retrieve_noise(region: RegionDefinition) -> dict[str, NoiseLayer] | None:
     """
     Fetch the strategic noise maps the region references (``noise:`` in its
-    YAML, defined in data/non_osm_sources/noise/). Regions without noise
+    YAML, defined in config/non_osm_sources/noise/). Regions without noise
     sources and download failures skip the noise criterion; an invalid source
     definition is an error.
     """

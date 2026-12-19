@@ -4,7 +4,7 @@ Retrieval of strategic noise map data (EU Environmental Noise Directive,
 
 There is no uniform nationwide download in Germany: every federal state or
 agglomeration publishes its noise maps differently. Every source is therefore
-described in its own file in ``data/non_osm_sources/noise/`` (see
+described in its own file in ``config/non_osm_sources/noise/`` (see
 ``NoiseSourceStorage``), and regions reference these files by name.
 
 One loader per source type fetches the raw data:

@@ -6,5 +6,5 @@ bbox:
   - 52.675
   - 13.761
 
-# Lärmquelle: data/non_osm_sources/noise/<name>.yaml
+# Lärmquelle: config/non_osm_sources/noise/<name>.yaml
 noise: berlin_umweltatlas_2022

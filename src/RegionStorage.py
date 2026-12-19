@@ -6,7 +6,7 @@ import yaml
 from NoiseSourceStorage import NoiseSourceStorage
 from Model.RegionDefinition import RegionDefinition
 
-REGIONS_DIR = Path(__file__).resolve().parent.parent / "data" / "regions"
+REGIONS_DIR = Path(__file__).resolve().parent.parent / "config" / "regions"
 
 class RegionStorage:
     @classmethod
@@ -75,7 +75,7 @@ class RegionStorage:
 
     @staticmethod
     def _parse_noise_sources(key: str, noise_data: object) -> tuple[str, ...]:
-        """``noise:`` names one source definition or a list of them (data/non_osm_sources/noise/)."""
+        """``noise:`` names one source definition or a list of them (config/non_osm_sources/noise/)."""
         if noise_data is None:
             return ()
         names = [noise_data] if isinstance(noise_data, str) else noise_data

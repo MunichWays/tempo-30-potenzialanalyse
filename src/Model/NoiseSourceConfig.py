@@ -13,7 +13,7 @@ class NoiseSourceConfig:
     and facade level points from a WFS or a local file, and classified noise
     rasters rendered by a WMS (decoded via the legend colours).
 
-    Defined in ``data/non_osm_sources/noise/<name>.yaml`` (see
+    Defined in ``config/non_osm_sources/noise/<name>.yaml`` (see
     ``NoiseSourceStorage``); regions only reference the file name.
     """
     indicator: str                      # "lden" | "lnight"

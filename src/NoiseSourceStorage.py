@@ -1,5 +1,5 @@
 """
-Noise source definitions in ``data/non_osm_sources/noise/<name>.yaml``.
+Noise source definitions in ``config/non_osm_sources/noise/<name>.yaml``.
 
 A region only references a source by its file name (``noise:`` in the region
 YAML). One file describes one data source: settings shared by all indicators
@@ -29,7 +29,7 @@ import yaml
 from Model.NoiseSourceConfig import CONFIG_FIELDS, NOISE_INDICATORS, NOISE_SOURCE_TYPES, NoiseSourceConfig
 from Model.RegionDefinition import RegionDefinition
 
-NOISE_SOURCES_DIR = Path(__file__).resolve().parent.parent / "data" / "non_osm_sources" / "noise"
+NOISE_SOURCES_DIR = Path(__file__).resolve().parent.parent / "config" / "non_osm_sources" / "noise"
 
 DESCRIPTIVE_KEYS = ("name", "description")
 

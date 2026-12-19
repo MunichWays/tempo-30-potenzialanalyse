@@ -7,5 +7,5 @@ class RegionDefinition:
     display_name: str
     osm_relation_id: int | None = None
     bbox: tuple[float, float, float, float] | None = None
-    # Names of noise source definitions in data/non_osm_sources/noise/ (see NoiseSourceStorage)
+    # Names of noise source definitions in config/non_osm_sources/noise/ (see NoiseSourceStorage)
     noise_sources: tuple[str, ...] = ()
