@@ -65,18 +65,18 @@ def sources(rows) -> gpd.GeoDataFrame:
 class LoudSourceCandidateTests(unittest.TestCase):
     def setUp(self):
         nan = float("nan")
-        # Segment 0: loud by day (2 buildings); 1: one loud building only;
-        # 2: loud by night only; 3: tempo 30
+        # Segment 0: loud by day; 1: 70 km/h; 2: loud by night only;
+        # 3: tempo 30 (the counts are given directly)
         self.streets = streets(
             osm_id=[1, 2, 3, 4],
             name=["A", "B", "C", "D"],
-            maxspeed_class=["50", "50", "50", "30"],
+            maxspeed_class=["50", "70", "50", "30"],
             noise_lden_loud_buildings=[2, 1, 0, 5],
             noise_lnight_loud_buildings=[0, 0, 2, 5],
         )
         self.sources = sources([
             (70.0, 0, 50.0, 0),     # 0: makes segment 0 loud
-            (66.0, 1, nan, pd.NA),  # 1: loud, but segment 1 lacks a second building
+            (66.0, 1, nan, pd.NA),  # 1: loud, but segment 1 is not tempo 50/60
             (60.0, 2, 57.0, 2),     # 2: makes segment 2 loud at night
             (70.0, 3, 60.0, 3),     # 3: tempo 30 already
             (60.0, 0, 56.0, 0),     # 4: loud at night, but segment 0 only qualifies by day

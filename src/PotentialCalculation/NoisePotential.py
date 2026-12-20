@@ -14,9 +14,12 @@ NOISE_THRESHOLDS_DB = {
 }
 
 # Minimum number of residential buildings next to a segment whose level is at
-# or above the threshold (an assumption of this tool, not a legal guide value:
-# it keeps single outliers or misassigned buildings from marking a segment)
-MIN_LOUD_BUILDINGS = 2
+# or above the threshold. One is enough: a single affected residential
+# building already justifies examining a speed limit, and counting more per
+# segment would depend on how OpenStreetMap splits a street into ways (short
+# pieces at junctions rarely get two buildings). Every potential can be
+# traced to its buildings in the noise_buildings layer.
+MIN_LOUD_BUILDINGS = 1
 
 
 class NoisePotential:

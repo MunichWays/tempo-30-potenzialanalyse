@@ -599,17 +599,26 @@ class NoisePotentialTests(PipelineEndToEndTestCase):
         )
         self.assertNotIn("noise_lden_max", properties)
 
-    def test_a_single_loud_house_is_not_enough(self):
+    def test_a_single_loud_house_is_enough(self):
         street = self.a_tempo50_street()
         self.a_noise_band_along(street, 70)
         self.houses_next_to(street, count=1)
 
         self.run_pipeline()
 
-        self.assert_potential_streets_are({})
-        # The loud house is still exported, but not marked as source
+        self.assert_potential_streets_are({street: NOISE_POTENTIAL})
         (house,) = self.geojson["noise_buildings"]["features"]
-        self.assertFalse(house["properties"]["potential_candidate"])
+        self.assertTrue(house["properties"]["potential_candidate"])
+
+    def test_a_house_below_the_threshold_gives_no_potential(self):
+        street = self.a_tempo50_street()
+        self.a_noise_band_along(street, 60)
+        self.houses_next_to(street, count=1)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({})
+        self.assertNotIn("noise_buildings", self.geojson)
 
     def test_noise_and_school_give_multifactor_potential(self):
         street = self.a_tempo50_street()
