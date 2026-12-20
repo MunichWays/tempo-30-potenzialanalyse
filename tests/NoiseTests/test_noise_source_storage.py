@@ -106,6 +106,37 @@ class NoiseSourceFileTests(unittest.TestCase):
                 RegionStorage._parse("test", {"display_name": "Test", "noise": noise})
 
 
+class RegionNoiseThresholdTests(unittest.TestCase):
+    @staticmethod
+    def parse(thresholds):
+        return RegionStorage._parse("test", {"display_name": "Test", "noise_thresholds": thresholds}).noise_thresholds
+
+    def test_default_without_priority(self):
+        thresholds = RegionStorage._parse("test", {"display_name": "Test"}).noise_thresholds
+        self.assertEqual(thresholds.base_db, {"lden": 65.0, "lnight": 55.0})
+        self.assertIsNone(thresholds.priority_db)
+
+    def test_base_and_priority(self):
+        thresholds = self.parse({"base": {"lden": 64, "lnight": 54}, "priority": {"lnight": 57, "lden": 67}})
+        self.assertEqual(thresholds.base_db, {"lden": 64.0, "lnight": 54.0})
+        self.assertEqual(thresholds.priority_db, {"lden": 67.0, "lnight": 57.0})
+
+    def test_priority_alone_keeps_the_default_base(self):
+        thresholds = self.parse({"priority": {"lden": 70, "lnight": 60}})
+        self.assertEqual(thresholds.base_db, {"lden": 65.0, "lnight": 55.0})
+
+    def test_invalid_thresholds_are_rejected(self):
+        for thresholds in [
+            64,
+            {"grund": {"lden": 64, "lnight": 54}},
+            {"base": {"lden": 64}},
+            {"base": {"lden": 64, "lnight": "laut"}},
+            {"base": {"lden": 64, "lnight": 54}, "priority": {"lden": 60, "lnight": 57}},
+        ]:
+            with self.subTest(thresholds=thresholds), self.assertRaises(ValueError):
+                self.parse(thresholds)
+
+
 class ShippedNoiseSourcesTests(unittest.TestCase):
     def test_every_shipped_source_is_valid(self):
         names = NoiseSourceStorage.available()
@@ -119,6 +150,11 @@ class ShippedNoiseSourcesTests(unittest.TestCase):
         configs = NoiseSourceStorage.for_region(region)
         self.assertEqual({c.indicator for c in configs}, {"lden", "lnight"})
         self.assertEqual({c.type for c in configs}, {"wfs"})
+
+    def test_munich_uses_the_thresholds_of_its_noise_action_plan(self):
+        thresholds = RegionStorage.get("München").noise_thresholds
+        self.assertEqual(thresholds.base_db, {"lden": 64.0, "lnight": 54.0})
+        self.assertEqual(thresholds.priority_db, {"lden": 67.0, "lnight": 57.0})
 
     def test_munich_uses_the_lfu_geotiffs(self):
         configs = NoiseSourceStorage.for_region(RegionStorage.get("München"))

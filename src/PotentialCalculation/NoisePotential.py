@@ -1,25 +1,24 @@
 import geopandas as gpd
 import pandas as pd
 
+from Model.NoiseSourceConfig import NOISE_INDICATORS
+from Model.NoiseThresholds import DEFAULT_NOISE_THRESHOLDS, NoiseThresholds
 from Model.PotentialCalculationResult import PotentialCalculationResult
 
 
-# Levels in dB(A) from which a segment counts as loud. 65 / 55 are the usual
-# trigger values of the noise action planning. Note: the guide values of the
-# Lärmschutz-Richtlinien-StV refer to assessment levels (RLS-19) at residential
-# buildings, not to Lden / Lnight; adjust the values here if needed.
-NOISE_THRESHOLDS_DB = {
-    "lden": 65.0,
-    "lnight": 55.0,
-}
-
 # Minimum number of residential buildings next to a segment whose level is at
-# or above the threshold. One is enough: a single affected residential
-# building already justifies examining a speed limit, and counting more per
+# or above the base threshold (NoiseThresholds, per region). One is enough: a
+# single affected residential building already justifies examining a speed
+# limit, and counting more per
 # segment would depend on how OpenStreetMap splits a street into ways (short
 # pieces at junctions rarely get two buildings). Every potential can be
 # traced to its buildings in the noise_buildings layer.
 MIN_LOUD_BUILDINGS = 1
+
+# noise_category of the exported buildings: potential x priority
+CATEGORY_POTENTIAL = "Potenzial"
+CATEGORY_NO_POTENTIAL = "kein Potenzial"
+PRIORITISED_SUFFIX = ", priorisiert"
 
 
 class NoisePotential:
@@ -28,6 +27,7 @@ class NoisePotential:
         streets_gdf: gpd.GeoDataFrame,
         building_noise: gpd.GeoDataFrame | None = None,
         min_buildings: int = MIN_LOUD_BUILDINGS,
+        thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS,
     ) -> PotentialCalculationResult:
         """
         OSM IDs of tempo-50/60 segments with enough loud buildings according
@@ -44,7 +44,7 @@ class NoisePotential:
         street_ids = streets_gdf.loc[loud, "osm_id"].drop_duplicates().tolist()
         source_ids = []
         if building_noise is not None and not building_noise.empty:
-            candidate, _ = NoisePotential.candidates(streets_gdf, building_noise, min_buildings)
+            candidate, _ = NoisePotential.candidates(streets_gdf, building_noise, min_buildings, thresholds)
             source_ids = building_noise.index[candidate].tolist()
         return PotentialCalculationResult(street_ids=street_ids, opt_source_ids=source_ids)
 
@@ -59,7 +59,7 @@ class NoisePotential:
             & (streets_gdf["conditional_speed"] != "30")
         )
         result = {}
-        for indicator in NOISE_THRESHOLDS_DB:
+        for indicator in NOISE_INDICATORS:
             column = f"noise_{indicator}_loud_buildings"
             enough = (
                 streets_gdf[column].fillna(0) >= min_buildings if column in streets_gdf.columns
@@ -69,10 +69,13 @@ class NoisePotential:
         return result
 
     @staticmethod
-    def loud(building_noise: gpd.GeoDataFrame) -> pd.Series:
-        """Buildings at or above the threshold of at least one indicator and assigned to a segment there."""
+    def loud(
+        building_noise: gpd.GeoDataFrame,
+        thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS,
+    ) -> pd.Series:
+        """Buildings at or above the base threshold of at least one indicator and assigned to a segment there."""
         loud = pd.Series(False, index=building_noise.index)
-        for indicator, threshold in NOISE_THRESHOLDS_DB.items():
+        for indicator, threshold in thresholds.base_db.items():
             level, row = f"noise_{indicator}_db", f"segment_{indicator}"
             if level in building_noise.columns and row in building_noise.columns:
                 loud |= (building_noise[level] >= threshold).fillna(False) & building_noise[row].notna()
@@ -83,6 +86,7 @@ class NoisePotential:
         streets_gdf: gpd.GeoDataFrame,
         building_noise: gpd.GeoDataFrame,
         min_buildings: int = MIN_LOUD_BUILDINGS,
+        thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS,
     ) -> tuple[pd.Series, pd.Series]:
         """
         For every building: whether it is loud in an indicator for which its
@@ -93,7 +97,7 @@ class NoisePotential:
         candidate = pd.Series(False, index=building_noise.index)
         segment = pd.Series(pd.NA, index=building_noise.index, dtype="Int64")
         fallback = pd.Series(pd.NA, index=building_noise.index, dtype="Int64")
-        for indicator, threshold in NOISE_THRESHOLDS_DB.items():
+        for indicator, threshold in thresholds.base_db.items():
             level, row = f"noise_{indicator}_db", f"segment_{indicator}"
             if level not in building_noise.columns or row not in building_noise.columns:
                 continue
@@ -106,16 +110,40 @@ class NoisePotential:
         return candidate, segment.fillna(fallback)
 
     @staticmethod
+    def prioritised(building_noise: gpd.GeoDataFrame, thresholds: NoiseThresholds) -> pd.Series:
+        """Buildings whose own level reaches the priority threshold of at least one indicator."""
+        prioritised = pd.Series(False, index=building_noise.index)
+        for indicator, threshold in (thresholds.priority_db or {}).items():
+            level = f"noise_{indicator}_db"
+            if level in building_noise.columns:
+                prioritised |= (building_noise[level] >= threshold).fillna(False)
+        return prioritised
+
+    @staticmethod
     def mark_sources(
         streets_gdf: gpd.GeoDataFrame,
         building_noise: gpd.GeoDataFrame | None,
+        thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS,
     ) -> gpd.GeoDataFrame | None:
-        """The buildings with ``potential_candidate`` and the name of the segment they belong to (``noise_street``)."""
+        """
+        The buildings with ``potential_candidate``, the name of the segment
+        they belong to (``noise_street``) and ``noise_category``. If the
+        region has a priority threshold, also ``noise_priority``: whether the
+        building itself reaches it; the category then tells both apart, e.g.
+        "Potenzial, priorisiert".
+        """
         if building_noise is None:
             return None
         marked = building_noise.copy()
-        candidate, segment = NoisePotential.candidates(streets_gdf, marked)
+        candidate, segment = NoisePotential.candidates(streets_gdf, marked, thresholds=thresholds)
         marked["potential_candidate"] = candidate.astype(bool)
         names = streets_gdf["name"] if "name" in streets_gdf.columns else pd.Series(None, index=streets_gdf.index)
         marked["noise_street"] = segment.map(names).astype(object).where(segment.notna(), None)
+
+        category = pd.Series(CATEGORY_NO_POTENTIAL, index=marked.index).mask(candidate, CATEGORY_POTENTIAL)
+        if thresholds.priority is not None:
+            prioritised = NoisePotential.prioritised(marked, thresholds)
+            marked["noise_priority"] = prioritised.astype(bool)
+            category = category.mask(prioritised, category + PRIORITISED_SUFFIX)
+        marked["noise_category"] = category
         return marked

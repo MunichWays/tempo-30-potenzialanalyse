@@ -8,6 +8,7 @@ from pathlib import Path
 from DataOutput.PlaygroundConsolidation import PlaygroundConsolidation
 from DataRetrieval.CrashDataRetrieval import SOURCE_ATTRIBUTION
 from Model.NoiseLayer import POLYGON, NoiseLayer
+from Model.NoiseThresholds import DEFAULT_NOISE_THRESHOLDS, NoiseThresholds
 from PotentialCalculation.NoisePotential import NoisePotential
 
 class GeoJsonCreator:
@@ -20,7 +21,8 @@ class GeoJsonCreator:
         output_root: Path = Path("./GEOJSON_EXPORT"),
         crash_data: dict[int, gpd.GeoDataFrame] | None = None,
         noise_data: dict[str, NoiseLayer] | None = None,
-        building_noise: gpd.GeoDataFrame | None = None
+        building_noise: gpd.GeoDataFrame | None = None,
+        noise_thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS
     ):
         export_dir = Path(output_root) / folder_name
         export_dir.mkdir(parents=True, exist_ok=True)
@@ -58,15 +60,19 @@ class GeoJsonCreator:
         # Every residential building above a noise threshold that is assigned
         # to a segment, marked like the other potential sources, with the
         # street it is loud from (noise_street) and its address (street,
-        # housenumber, as for the other buildings). Only these are exported,
-        # not all residential buildings.
+        # housenumber, as for the other buildings). noise_category combines
+        # potential and priority (noise_priority, if the region has a priority
+        # threshold) for styling. Only these are exported, not all residential
+        # buildings.
         if building_noise is not None:
-            loud_buildings = building_noise[NoisePotential.loud(building_noise)]
+            loud_buildings = building_noise[NoisePotential.loud(building_noise, noise_thresholds)]
             if not loud_buildings.empty:
                 levels = [c for c in loud_buildings.columns if c.startswith("noise_") and c.endswith("_db")]
                 export_data_dict["noise_buildings"] = gpd.GeoDataFrame(
                     loud_buildings[[
-                        "osm_id", *levels, "noise_street", "potential_candidate", "street", "housenumber",
+                        "osm_id", *levels, "noise_street", "potential_candidate",
+                        *[c for c in ("noise_priority", "noise_category") if c in loud_buildings.columns],
+                        "street", "housenumber",
                     ]].round({c: 1 for c in levels}),
                     geometry=loud_buildings.geometry,
                     crs=loud_buildings.crs,

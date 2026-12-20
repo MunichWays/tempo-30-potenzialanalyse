@@ -27,6 +27,7 @@ from shapely.geometry import Point, box, shape
 from DataRetrieval.OSMDataCache import OSMDataCache
 from PotentialCalculationPipeline import BUILDING_CONFIGS, run_potential_calculation
 from Model.NoiseSourceConfig import NoiseSourceConfig
+from Model.NoiseThresholds import NoiseThresholds
 from NoiseSourceStorage import NoiseSourceStorage
 from RegionStorage import RegionStorage
 
@@ -96,16 +97,23 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         self.unfallatlas = UnfallatlasServerMock(years=[2023, 2024, 2025])
         self._street_count = 0
         self._noise_bands = []      # (level_db, WGS84 polygon) of the Lden contour file
+        self._noise_thresholds = None  # NoiseThresholds of the region (default if None)
         self._add_unrelated_background()
 
     # ------------------------------------------------------------------
     # Given: streets
     # ------------------------------------------------------------------
     def a_tempo50_street(self, name="Teststraße", **tags) -> Street:
+        return self._a_street(maxspeed="50", name=name, **tags)
+
+    def a_tempo30_street(self, name="Tempo-30-Straße", **tags) -> Street:
+        return self._a_street(maxspeed="30", name=name, **tags)
+
+    def _a_street(self, **tags) -> Street:
         lon, lat = FIRST_STREET_ORIGIN
         origin = (lon, round(lat + self._street_count * STREET_SPACING_DEG, 7))
         self._street_count += 1
-        return Street(self.world, origin, maxspeed="50", name=name, **tags)
+        return Street(self.world, origin, **tags)
 
     def a_tempo50_street_between_tempo30_streets(self) -> tuple[Street, Street, Street]:
         """Tempo 30 - Tempo 50 - Tempo 30 in a straight line: a gap to close."""
@@ -149,6 +157,13 @@ class PipelineEndToEndTestCase(unittest.TestCase):
 
     def a_disability_facility_next_to(self, street: Street) -> Source:
         return self._building_next_to(street, "disability_facilities", "Lebenshilfe Werkstatt Test")
+
+    def noise_thresholds_of_the_region(self, base: tuple[float, float], priority: tuple[float, float]):
+        """Region specific (lden, lnight) levels, like the noise action plan of München."""
+        self._noise_thresholds = NoiseThresholds(
+            base=(("lden", base[0]), ("lnight", base[1])),
+            priority=(("lden", priority[0]), ("lnight", priority[1])),
+        )
 
     def a_noise_band_along(self, street: Street, level_db: float):
         """An Lden contour band covering the whole street (from the region's noise map file)."""
@@ -228,7 +243,10 @@ class PipelineEndToEndTestCase(unittest.TestCase):
              patch.object(OSMDataCache, "load_file_from_cache", return_value=None) as load_cache, \
              patch.object(OSMDataCache, "store_data") as store_cache,              patch.object(
                  RegionStorage, "get",
-                 side_effect=lambda name: replace(get_region(name), noise_sources=source_names),
+                 side_effect=lambda name: replace(
+                     get_region(name), noise_sources=source_names,
+                     noise_thresholds=self._noise_thresholds or get_region(name).noise_thresholds,
+                 ),
              ), \
              patch.object(NoiseSourceStorage, "get", return_value=noise_sources), \
              contextlib.redirect_stdout(io.StringIO()), \
@@ -619,6 +637,46 @@ class NoisePotentialTests(PipelineEndToEndTestCase):
 
         self.assert_potential_streets_are({})
         self.assertNotIn("noise_buildings", self.geojson)
+
+    def test_without_priority_threshold_buildings_have_no_priority(self):
+        street = self.a_tempo50_street()
+        self.a_noise_band_along(street, 75)
+        self.houses_next_to(street, count=1)
+
+        self.run_pipeline()
+
+        (house,) = self.geojson["noise_buildings"]["features"]
+        self.assertNotIn("noise_priority", house["properties"])
+        self.assertEqual(house["properties"]["noise_category"], "Potenzial")
+
+    def test_region_thresholds_decide_potential_and_priority(self):
+        self.noise_thresholds_of_the_region(base=(64, 54), priority=(67, 57))
+        loud_street = self.a_tempo50_street(name="Laute Straße")
+        self.a_noise_band_along(loud_street, 64)    # below the default of 65
+        self.houses_next_to(loud_street, count=1)
+        very_loud_street = self.a_tempo50_street(name="Sehr laute Straße")
+        self.a_noise_band_along(very_loud_street, 70)
+        self.houses_next_to(very_loud_street, count=1)
+        tempo30_street = self.a_tempo30_street(name="Ruhige Straße")
+        self.a_noise_band_along(tempo30_street, 70)
+        self.houses_next_to(tempo30_street, count=1)
+
+        self.run_pipeline()
+
+        # Priority only marks the buildings, the segments get no priority
+        self.assert_potential_streets_are({loud_street: NOISE_POTENTIAL, very_loud_street: NOISE_POTENTIAL})
+        self.assertFalse(any(
+            "noise_priority" in f["properties"] for f in self.geojson["potential_streets"]["features"]
+        ))
+        houses = {
+            f["properties"]["noise_street"]: (f["properties"]["noise_priority"], f["properties"]["noise_category"])
+            for f in self.geojson["noise_buildings"]["features"]
+        }
+        self.assertEqual(houses, {
+            "Laute Straße": (False, "Potenzial"),
+            "Sehr laute Straße": (True, "Potenzial, priorisiert"),
+            "Ruhige Straße": (True, "kein Potenzial, priorisiert"),
+        })
 
     def test_noise_and_school_give_multifactor_potential(self):
         street = self.a_tempo50_street()

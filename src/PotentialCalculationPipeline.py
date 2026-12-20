@@ -11,6 +11,7 @@ from CrashStatistic.CrashClassification import CrashClassification
 from DataRetrieval.CrashDataRetrieval import CrashDataRetrieval
 from DataRetrieval.Noise.NoiseDataRetrieval import NoiseDataRetrieval
 from Model.NoiseLayer import NoiseLayer
+from Model.NoiseThresholds import DEFAULT_NOISE_THRESHOLDS, NoiseThresholds
 from DataRetrieval.ResidentialBuildingRetrieval import ResidentialBuildingRetrieval
 from DataRetrieval.RegionBoundaryRetrieval import RegionBoundaryRetrieval
 from DataRetrieval.SegmentRetrieval import SegmentRetrieval
@@ -85,6 +86,8 @@ class RetrievedData:
     # Noise level per residential building (BuildingNoise), assigned to the
     # street segments (SegmentNoise); marked in annotate_potential
     building_noise: gpd.GeoDataFrame | None = None
+    # Levels from which buildings count as loud / prioritised (per region)
+    noise_thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS
 
 
 @dataclass
@@ -167,7 +170,9 @@ def annotate_noise(data: RetrievedData) -> None:
     the per-segment columns noise_<indicator>_* (SegmentNoise).
     """
     data.building_noise = BuildingNoise.from_layers(data.noise, data.residential_buildings)
-    data.streets, data.building_noise = SegmentNoise.assign(data.streets, data.building_noise)
+    data.streets, data.building_noise = SegmentNoise.assign(
+        data.streets, data.building_noise, thresholds=data.noise_thresholds
+    )
 
 
 def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationResult]:
@@ -194,7 +199,8 @@ def calculate_potential(data: RetrievedData) -> dict[str, PotentialCalculationRe
     if data.noise:
         results["noise"] = NoisePotential.find_tempo50_segments_with_high_noise(
             streets_gdf=data.streets,
-            building_noise=data.building_noise
+            building_noise=data.building_noise,
+            thresholds=data.noise_thresholds
         )
     return results
 
@@ -215,7 +221,9 @@ def annotate_potential(
 
     # Buildings with noise data, marked like the other potential sources
     # (needs the segment rows of data.streets)
-    data.building_noise = NoisePotential.mark_sources(data.streets, data.building_noise)
+    data.building_noise = NoisePotential.mark_sources(
+        data.streets, data.building_noise, data.noise_thresholds
+    )
 
     streets = SpeedAnnotationUpdater.annotate_gdf_with_potential_type(
         data.streets,
@@ -252,7 +260,7 @@ def export_results(
     if crashes is not None:
         PrintOutput.print_crash_summary(crashes)
     if data.noise:
-        PrintOutput.print_noise_summary(annotated.streets, data.noise)
+        PrintOutput.print_noise_summary(annotated.streets, data.noise, data.noise_thresholds)
     GeoJsonCreator.create_geojson_layer_files(
         folder_name=region_name,
         streets_with_potential=annotated.potential_streets,
@@ -262,7 +270,8 @@ def export_results(
         output_root=export_root,
         crash_data=crashes,
         noise_data=data.noise,
-        building_noise=data.building_noise
+        building_noise=data.building_noise,
+        noise_thresholds=data.noise_thresholds
     )
 
     if render_plots:
@@ -299,6 +308,7 @@ def run_potential_calculation(
 
     if include_noise:
         print("Retrieving noise data ...")
+        data.noise_thresholds = region.noise_thresholds
         data.noise = retrieve_noise(region)
         data.residential_buildings = retrieve_residential_buildings(region, data.noise)
         annotate_noise(data)

@@ -11,7 +11,7 @@ Every segment then gets per indicator:
 
 * ``noise_<ind>_max``: highest building level next to the segment in dB(A),
 * ``noise_<ind>_loud_buildings``: how many of these buildings are at or above
-  the threshold (``NOISE_THRESHOLDS_DB``).
+  the base threshold of the region (``NoiseThresholds``).
 
 Segments without any building with data next to them get NaN: no residential
 building there, not mapped (strategic noise maps only cover major roads and
@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from Model.NoiseLayer import METRIC_CRS
-from PotentialCalculation.NoisePotential import NOISE_THRESHOLDS_DB
+from Model.NoiseThresholds import DEFAULT_NOISE_THRESHOLDS, NoiseThresholds
 
 # Maximum distance from the loudest facade of a building to its segment
 MAX_DISTANCE_M = 40.0
@@ -45,6 +45,7 @@ class SegmentNoise:
         building_noise: gpd.GeoDataFrame | None,
         *,
         max_distance_m: float = MAX_DISTANCE_M,
+        thresholds: NoiseThresholds = DEFAULT_NOISE_THRESHOLDS,
     ) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame | None]:
         """
         The street segments (index reset to 0..n-1) with the noise columns,
@@ -58,7 +59,7 @@ class SegmentNoise:
         lines = SegmentNoise.noise_source_roads(streets)[["geometry"]].to_crs(METRIC_CRS)
         buildings = building_noise.copy()
 
-        for indicator, threshold in NOISE_THRESHOLDS_DB.items():
+        for indicator, threshold in thresholds.base_db.items():
             level_column = f"noise_{indicator}_db"
             if level_column not in buildings.columns:
                 continue

@@ -4,6 +4,7 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import LineString, Point
 
+from Model.NoiseThresholds import NoiseThresholds
 from PotentialCalculation.NoisePotential import NoisePotential
 
 
@@ -91,6 +92,26 @@ class LoudSourceCandidateTests(unittest.TestCase):
         marked = NoisePotential.mark_sources(self.streets, self.sources)
         self.assertEqual(marked["potential_candidate"].tolist(), [True, False, True, False, False])
         self.assertEqual(marked["noise_street"].tolist(), ["A", "B", "C", "D", "A"])
+
+    def test_without_priority_threshold_the_category_is_potential_only(self):
+        marked = NoisePotential.mark_sources(self.streets, self.sources)
+        self.assertNotIn("noise_priority", marked.columns)
+        self.assertEqual(marked["noise_category"].tolist(),
+                         ["Potenzial", "kein Potenzial", "Potenzial", "kein Potenzial", "kein Potenzial"])
+
+    def test_priority_comes_from_the_building_level(self):
+        thresholds = NoiseThresholds(priority=(("lden", 67.0), ("lnight", 57.0)))
+        marked = NoisePotential.mark_sources(self.streets, self.sources, thresholds)
+        self.assertEqual(marked["noise_priority"].tolist(), [True, False, True, True, False])
+        self.assertEqual(marked["noise_category"].tolist(), [
+            "Potenzial, priorisiert", "kein Potenzial", "Potenzial, priorisiert",
+            "kein Potenzial, priorisiert", "kein Potenzial",
+        ])
+
+    def test_base_threshold_decides_which_buildings_are_loud(self):
+        self.assertEqual(NoisePotential.loud(self.sources).tolist(), [True, True, True, True, True])
+        higher = NoiseThresholds(base=(("lden", 68.0), ("lnight", 58.0)))
+        self.assertEqual(NoisePotential.loud(self.sources, higher).tolist(), [True, False, False, True, False])
 
     def test_no_sources(self):
         self.assertIsNone(NoisePotential.mark_sources(self.streets, None))
