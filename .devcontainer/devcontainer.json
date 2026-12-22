@@ -1,0 +1,20 @@
+{
+  "name": "Tempo 30 Potenzialanalyse",
+  "build": { "dockerfile": "Dockerfile" },
+  "runArgs": ["--cap-add=NET_ADMIN", "--cap-add=NET_RAW"],
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {},
+    "ghcr.io/devcontainers/features/python:1": {},
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },
+  "customizations": {
+    "vscode": { "extensions": ["anthropic.claude-code"] }
+  },
+  "remoteUser": "vscode",
+  "containerEnv": { "CLAUDE_CONFIG_DIR": "/home/vscode/.claude" },
+  "mounts": [
+    "source=claude-config-${devcontainerId},target=/home/vscode/.claude,type=volume"
+  ],
+  "postStartCommand": "sudo /usr/local/bin/tempo30-firewall.sh",
+  "waitFor": "postStartCommand"
+}
