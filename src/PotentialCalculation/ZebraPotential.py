@@ -2,7 +2,7 @@ from typing import List
 from dataclasses import dataclass
 import geopandas as gpd
 
-from PotentialCalculation.PotentialCalculationResult import PotentialCalculationResult
+from Model.PotentialCalculationResult import PotentialCalculationResult
 
 class ZebraPotential:
     @staticmethod

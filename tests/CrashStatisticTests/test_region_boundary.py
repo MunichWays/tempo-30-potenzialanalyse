@@ -5,7 +5,7 @@ from shapely.geometry import Point
 
 from DataRetrieval.OSMDataCache import OSMDataCache
 from DataRetrieval.RegionBoundaryRetrieval import RegionBoundaryRetrieval
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 
 def way(role, coords):

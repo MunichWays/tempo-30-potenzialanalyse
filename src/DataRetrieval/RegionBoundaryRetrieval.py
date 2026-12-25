@@ -1,13 +1,11 @@
-import time
-
-import requests
 from shapely.geometry import LineString, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, unary_union
 
 from DataRetrieval.OSMDataCache import OSMDataCache
+from DataRetrieval.OverpassClient import OverpassClient
 from DataRetrieval.OverpassQueryCreation import OverpassQueryCreation
-from RegionDefinition import RegionDefinition
+from Model.RegionDefinition import RegionDefinition
 
 
 class RegionBoundaryRetrieval:
@@ -15,7 +13,6 @@ class RegionBoundaryRetrieval:
     Area of a region as a shapely geometry in WGS84, matching the region filter
     used for the Overpass queries (relation area first, then bbox).
     """
-    OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
     def __init__(self, timeout: int = 120):
         self.timeout = timeout
@@ -81,26 +78,4 @@ class RegionBoundaryRetrieval:
         return data
 
     def _fetch_raw(self, query: str) -> dict:
-        for attempt in range(6):
-            try:
-                headers = {
-                    'Accept': 'application/json',
-                    'Content-Type': 'text/plain',
-                    'User-Agent': 'Speed-limit-30-tool',
-                }
-                response = requests.post(
-                    self.OVERPASS_URL,
-                    data={"data": query},
-                    timeout=self.timeout,
-                    headers=headers
-                )
-                response.raise_for_status()
-                return response.json()
-
-            except requests.exceptions.RequestException as exc:
-                print(f"Attempt {attempt + 1} failed: {exc}")
-                wait = min(60, 2 ** attempt)
-                print(f"Retrying in {wait}s...")
-                time.sleep(wait)
-
-        raise RuntimeError("Overpass failed")
+        return OverpassClient.post(query, self.timeout)

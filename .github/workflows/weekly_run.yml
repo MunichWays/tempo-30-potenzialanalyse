@@ -36,9 +36,63 @@ jobs:
           restore-keys: |
             unfallatlas-
 
+      - name: Cache noise map downloads
+        uses: actions/cache@v4
+        with:
+          path: noise_cache
+          key: noise-${{ steps.cache-month.outputs.month }}
+          restore-keys: |
+            noise-
+
+      - name: Install lftp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lftp
+
+      # Manually obtained raw data (LfU noise maps) is not in git (licence,
+      # size); it lies on the FTP server in the layout of external_data/.
+      # Without it the region runs without the noise criterion (warning).
+      - name: Download external data
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_EXTERNAL_DATA_PATH: ${{ secrets.FTP_EXTERNAL_DATA_PATH }}
+        run: |
+          if [ -z "$FTP_EXTERNAL_DATA_PATH" ]; then
+            echo "::warning::Secret FTP_EXTERNAL_DATA_PATH is not set, running without external data"
+            exit 0
+          fi
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<EOF
+          set ssl:verify-certificate no
+          mirror --verbose "$FTP_EXTERNAL_DATA_PATH" external_data
+          bye
+          EOF
+          find external_data -type f -not -name README.md -exec ls -lh {} \;
+
+      # Residential building outlines change slowly: the pipeline queries them
+      # again only when the cached ones are older than 90 days
+      # (ResidentialBuildingRetrieval.MAX_AGE_DAYS). The cache carries them
+      # from run to run, including the tiles of an incomplete query.
+      - name: Restore residential buildings
+        uses: actions/cache/restore@v4
+        with:
+          path: overpass_cache/residential_buildings_*
+          key: residential-buildings-${{ github.workflow }}-none
+          restore-keys: |
+            residential-buildings-${{ github.workflow }}-
+
       - name: Run src/main.py
         run: |
           python src/main.py
+
+      # Saved under the hash of the files: an unchanged cache is not stored again
+      - name: Save residential buildings
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: overpass_cache/residential_buildings_*
+          key: residential-buildings-${{ github.workflow }}-${{ hashFiles('overpass_cache/residential_buildings_*', 'overpass_cache/residential_buildings_*/*') }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -50,11 +104,6 @@ jobs:
       - name: Generate deployment timestamp
         run: |
           echo "DEPLOY_TIME=$(date +'%Y-%m-%d_%H-%M-%S')" >> $GITHUB_ENV
-
-      - name: Install lftp
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y lftp
 
       - name: Upload GeoJSON release + update latest
         env:

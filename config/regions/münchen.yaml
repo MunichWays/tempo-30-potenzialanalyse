@@ -1,0 +1,11 @@
+display_name: "München"
+
+# Lärmquelle: config/non_osm_sources/noise/<name>.yaml
+noise: lfu_bayern_ballungsraeume_2022
+
+# Anhaltswerte des Lärmaktionsplans München (Bericht vom 30.10.2024), in dB(A):
+# base = Grundanhaltswert AGrund (Gebäude gilt als laut, begründet Potenzial),
+# priority = Anhaltswert zur Priorisierung APrio (Gebäude wird als priorisiert markiert)
+noise_thresholds:
+  base: {lden: 64, lnight: 54}
+  priority: {lden: 67, lnight: 57}
