@@ -1,0 +1,17 @@
+# Claude Code
+api.anthropic.com
+claude.ai
+platform.claude.com
+
+# VS Code
+marketplace.visualstudio.com
+vscode.blob.core.windows.net
+update.code.visualstudio.com
+
+# Pakete
+pypi.org
+files.pythonhosted.org
+registry.npmjs.org
+
+# Datenquellen
+# overpass-api.de
