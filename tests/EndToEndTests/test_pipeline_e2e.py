@@ -10,14 +10,16 @@ import unittest
 
 from tests.verified.support.overpass_mock import offset
 from tests.verified.support.pipeline_scenario import (
+    AREA,
     DISABILITY_FACILITY_POTENTIAL,
     ELDERLY_HOME_POTENTIAL,
-    FIRST_STREET_ORIGIN,
+    FIRST_STREET_WEST_END,
     GAP_POTENTIAL,
     HOSPITAL_POTENTIAL,
     MULTIFACTOR_POTENTIAL,
     NOISE_POTENTIAL,
     PLAYGROUND_POTENTIAL,
+    POINT,
     SCHOOL_POTENTIAL,
     ZEBRA_POTENTIAL,
     PipelineEndToEndTestCase,
@@ -38,49 +40,74 @@ class SinglePotentialTypeTests(PipelineEndToEndTestCase):
         self.assert_marked_as_source(zebra)
 
     def test_school_gives_school_potential(self):
-        street = self.a_tempo50_street()
-        school = self.a_school_next_to(street)
+        area_street = self.a_tempo50_street()
+        school_area = self.a_school_next_to(area_street, mapped_as=AREA)
+        point_street = self.a_tempo50_street()
+        school_point = self.a_school_next_to(point_street, mapped_as=POINT)
 
         self.run_pipeline()
 
-        self.assert_potential_streets_are({street: SCHOOL_POTENTIAL})
-        self.assert_marked_as_source(school)
+        self.assert_potential_streets_are({
+            area_street: SCHOOL_POTENTIAL,
+            point_street: SCHOOL_POTENTIAL,
+        })
+        self.assert_marked_as_source(school_area, school_point)
 
     def test_hospital_gives_hospital_potential(self):
-        street = self.a_tempo50_street()
-        hospital = self.a_hospital_next_to(street)
+        area_street = self.a_tempo50_street()
+        hospital_area = self.a_hospital_next_to(area_street, mapped_as=AREA)
+        point_street = self.a_tempo50_street()
+        hospital_point = self.a_hospital_next_to(point_street, mapped_as=POINT)
 
         self.run_pipeline()
 
-        self.assert_potential_streets_are({street: HOSPITAL_POTENTIAL})
-        self.assert_marked_as_source(hospital)
+        self.assert_potential_streets_are({
+            area_street: HOSPITAL_POTENTIAL,
+            point_street: HOSPITAL_POTENTIAL,
+        })
+        self.assert_marked_as_source(hospital_area, hospital_point)
 
     def test_elderly_home_gives_elderly_home_potential(self):
-        street = self.a_tempo50_street()
-        elderly_home = self.an_elderly_home_next_to(street)
+        area_street = self.a_tempo50_street()
+        elderly_home_area = self.an_elderly_home_next_to(area_street, mapped_as=AREA)
+        point_street = self.a_tempo50_street()
+        elderly_home_point = self.an_elderly_home_next_to(point_street, mapped_as=POINT)
 
         self.run_pipeline()
 
-        self.assert_potential_streets_are({street: ELDERLY_HOME_POTENTIAL})
-        self.assert_marked_as_source(elderly_home)
+        self.assert_potential_streets_are({
+            area_street: ELDERLY_HOME_POTENTIAL,
+            point_street: ELDERLY_HOME_POTENTIAL,
+        })
+        self.assert_marked_as_source(elderly_home_area, elderly_home_point)
 
     def test_playground_gives_playground_potential(self):
-        street = self.a_tempo50_street()
-        playground = self.a_playground_next_to(street)
+        area_street = self.a_tempo50_street()
+        playground_area = self.a_playground_next_to(area_street, mapped_as=AREA)
+        point_street = self.a_tempo50_street()
+        playground_point = self.a_playground_next_to(point_street, mapped_as=POINT)
 
         self.run_pipeline()
 
-        self.assert_potential_streets_are({street: PLAYGROUND_POTENTIAL})
-        self.assert_marked_as_source(playground)
+        self.assert_potential_streets_are({
+            area_street: PLAYGROUND_POTENTIAL,
+            point_street: PLAYGROUND_POTENTIAL,
+        })
+        self.assert_marked_as_source(playground_area, playground_point)
 
     def test_disability_facility_gives_disability_facility_potential(self):
-        street = self.a_tempo50_street()
-        facility = self.a_disability_facility_next_to(street)
+        area_street = self.a_tempo50_street()
+        facility_area = self.a_disability_facility_next_to(area_street, mapped_as=AREA)
+        point_street = self.a_tempo50_street()
+        facility_point = self.a_disability_facility_next_to(point_street, mapped_as=POINT)
 
         self.run_pipeline()
 
-        self.assert_potential_streets_are({street: DISABILITY_FACILITY_POTENTIAL})
-        self.assert_marked_as_source(facility)
+        self.assert_potential_streets_are({
+            area_street: DISABILITY_FACILITY_POTENTIAL,
+            point_street: DISABILITY_FACILITY_POTENTIAL,
+        })
+        self.assert_marked_as_source(facility_area, facility_point)
 
     def test_tempo50_between_tempo30_streets_gives_gap_potential(self):
         street, tempo30_west, tempo30_east = self.a_tempo50_street_between_tempo30_streets()
@@ -96,6 +123,16 @@ class SinglePotentialTypeTests(PipelineEndToEndTestCase):
         street = self.a_tempo50_street()
         first_school = self.a_school_next_to(street)
         second_school = self.a_school_next_to(street)
+
+        self.run_pipeline()
+
+        self.assert_potential_streets_are({street: SCHOOL_POTENTIAL})
+        self.assert_marked_as_source(first_school, second_school)
+
+    def test_two_different_schools_on_one_street_are_not_multifactor(self):
+        street = self.a_tempo50_street()
+        first_school = self.a_school_next_to(street, mapped_as=POINT)
+        second_school = self.a_school_next_to(street, mapped_as=AREA)
 
         self.run_pipeline()
 
@@ -210,7 +247,7 @@ class CrashStatisticTests(PipelineEndToEndTestCase):
     """Unfallatlas crashes are clipped to the region and exported as their own layer."""
 
     def test_crashes_inside_region_are_exported_with_class(self):
-        inside = offset(*FIRST_STREET_ORIGIN, east_m=50)
+        inside = offset(*FIRST_STREET_WEST_END, east_m=50)
         outside = (11.50, 48.20)   # east of the Olching bbox
         self.unfallatlas.add_crash(*inside, 2025, involved=("Rad", "PKW"), category=2)
         self.unfallatlas.add_crash(*inside, 2023, involved=("Fuss",))
@@ -236,7 +273,7 @@ class CrashStatisticTests(PipelineEndToEndTestCase):
 
     def test_crash_years_outside_selection_are_ignored(self):
         self.unfallatlas = UnfallatlasServerMock(years=[2021, 2022, 2023, 2024, 2025])
-        spot = offset(*FIRST_STREET_ORIGIN, east_m=50)
+        spot = offset(*FIRST_STREET_WEST_END, east_m=50)
         for year in [2021, 2022, 2023, 2024, 2025]:
             self.unfallatlas.add_crash(*spot, year)
 

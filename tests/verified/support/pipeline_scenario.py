@@ -53,27 +53,49 @@ NOISE_POTENTIAL = "Potenzial durch Lärmbelastung"
 # ----------------------------------------------------------------------
 # Assumptions of the scenarios
 # ----------------------------------------------------------------------
+# Every test builds a small artificial map (not to scale):
+#
+#   north ^                              o  o  o   unrelated school, zebra, ...
+#                                                  (500 m north of their street)
+#                                        *======== unrelated street
+#                                        ^ UNRELATED_STREET_WEST_END
+#   *======== 2nd test street
+#   |
+#   |  DISTANCE_BETWEEN_STREETS_M
+#   |
+#   |  [] [] []    houses, schools, ... every DISTANCE_BETWEEN_OBJECTS_M
+#   *============  1st test street (STREET_LENGTH_M)
+#   ^ FIRST_STREET_WEST_END
+#
+# The unrelated street exists in every test and must never get potential.
+
 # All scenarios lie in the bounding box of config/regions/olching.yaml
 REGION_NAME = "Olching"
 REGION_BBOX_FILTER = "(48.14,11.25,48.28,11.41)"
 
-# Streets: straight, running east, far enough apart not to influence each other
+# Streets: straight, running east, far enough apart not to influence each other.
+# Positions are (longitude, latitude).
 STREET_LENGTH_M = 150
-STREET_SPACING_DEG = 0.01   # ~1.1 km from one scenario street to the next
-FIRST_STREET_ORIGIN = (11.30, 48.16)
-BACKGROUND_ORIGIN = (11.36, 48.26)
+DISTANCE_BETWEEN_STREETS_M = 1000
+FIRST_STREET_WEST_END = (11.30, 48.16)
+UNRELATED_STREET_WEST_END = (11.36, 48.26)
 
-# Sources and houses are lined up along the street, one every 20 m
-SOURCE_SPACING_M = 20.0
+# Objects (houses, schools, zebra crossings, ...) are lined up along their street:
+# the first one 20 m from its west end, the next one at 40 m, ...
+DISTANCE_BETWEEN_OBJECTS_M = 20.0
 
-# Schools, playgrounds, ...: north of the centre line, within the 20 m the
-# pipeline searches. Zebra crossings lie on the centre line.
-DISTANCE_TO_STREET_M = 10
-HOSPITAL_SIZE_M = 10        # an outline; its nearest wall is at DISTANCE_TO_STREET_M
+# Facilities (schools, hospitals, playgrounds, ...): north of the centre line,
+# within the 20 m the pipeline searches. OSM has them as an area (outline) or only
+# as a point; scenarios use areas unless a test asks for a point.
+# Zebra crossings lie on the centre line.
+AREA = "area"
+POINT = "point"
+DISTANCE_TO_STREET_M = 10       # of the point, or of the nearest edge of the area
+FACILITY_EDGE_LENGTH_M = 10     # areas are squares
 
 # Residential buildings: squares north of the centre line, walls at 10 m and 18 m
 HOUSE_CENTRE_TO_STREET_M = 14
-HOUSE_SIZE_M = 8
+HOUSE_EDGE_LENGTH_M = 8
 
 # Noise band: covers the street and its houses with one level
 NOISE_BAND_BEYOND_STREET_ENDS_M = 10
@@ -98,18 +120,18 @@ class Source:
 
 
 class Street:
-    """A straight street of STREET_LENGTH_M running east from ``origin``."""
+    """A straight street of STREET_LENGTH_M running east from ``west_end``."""
 
-    def __init__(self, world: OverpassWorld, origin, **street_tags):
-        self.start = origin
-        self.end = offset(*origin, east_m=STREET_LENGTH_M)
+    def __init__(self, world: OverpassWorld, west_end, **street_tags):
+        self.start = west_end
+        self.end = offset(*west_end, east_m=STREET_LENGTH_M)
         self.osm_id = world.add_street([self.start, self.end], **street_tags)
         self._sources_placed = 0
 
     def next_free_spot(self) -> float:
         """Distance from the street start for the next source, so sources do not overlap."""
         self._sources_placed += 1
-        return SOURCE_SPACING_M * self._sources_placed
+        return DISTANCE_BETWEEN_OBJECTS_M * self._sources_placed
 
 
 class PipelineEndToEndTestCase(unittest.TestCase):
@@ -136,10 +158,10 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         return self._a_street(maxspeed="30", name=name, **tags)
 
     def _a_street(self, **tags) -> Street:
-        lon, lat = FIRST_STREET_ORIGIN
-        origin = (lon, round(lat + self._street_count * STREET_SPACING_DEG, 7))
+        lon, lat = FIRST_STREET_WEST_END
+        west_end = offset(lon, lat, north_m=self._street_count * DISTANCE_BETWEEN_STREETS_M)
         self._street_count += 1
-        return Street(self.world, origin, **tags)
+        return Street(self.world, west_end, **tags)
 
     def a_tempo50_street_between_tempo30_streets(self) -> tuple[Street, Street, Street]:
         """Tempo 30 - Tempo 50 - Tempo 30 in a straight line: a gap to close."""
@@ -168,21 +190,20 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         self.world.add_zebra(position)
         return Source("zebra", position)
 
-    def a_school_next_to(self, street: Street) -> Source:
-        return self._building_next_to(street, "educational_buildings", "Grundschule am Test")
+    def a_school_next_to(self, street: Street, mapped_as: str = AREA) -> Source:
+        return self._facility_next_to(street, "educational_buildings", "Grundschule am Test", mapped_as)
 
-    def a_hospital_next_to(self, street: Street) -> Source:
-        # Hospitals are modelled as building outlines (closed ways), not points
-        return self._building_next_to(street, "hospitals", "Klinikum Test", size_m=HOSPITAL_SIZE_M)
+    def a_hospital_next_to(self, street: Street, mapped_as: str = AREA) -> Source:
+        return self._facility_next_to(street, "hospitals", "Klinikum Test", mapped_as)
 
-    def an_elderly_home_next_to(self, street: Street) -> Source:
-        return self._building_next_to(street, "elderly_homes", "Seniorenresidenz Test")
+    def an_elderly_home_next_to(self, street: Street, mapped_as: str = AREA) -> Source:
+        return self._facility_next_to(street, "elderly_homes", "Seniorenresidenz Test", mapped_as)
 
-    def a_playground_next_to(self, street: Street) -> Source:
-        return self._building_next_to(street, "playgrounds", name=None)
+    def a_playground_next_to(self, street: Street, mapped_as: str = AREA) -> Source:
+        return self._facility_next_to(street, "playgrounds", None, mapped_as)
 
-    def a_disability_facility_next_to(self, street: Street) -> Source:
-        return self._building_next_to(street, "disability_facilities", "Lebenshilfe Werkstatt Test")
+    def a_disability_facility_next_to(self, street: Street, mapped_as: str = AREA) -> Source:
+        return self._facility_next_to(street, "disability_facilities", "Lebenshilfe Werkstatt Test", mapped_as)
 
     def noise_thresholds_of_the_region(self, base: tuple[float, float], priority: tuple[float, float]):
         """Region specific (lden, lnight) levels, like the noise action plan of München."""
@@ -202,7 +223,7 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         for number in range(count):
             self.world.add_residential_building(
                 offset(*street.start, east_m=street.next_free_spot(), north_m=HOUSE_CENTRE_TO_STREET_M),
-                size_m=HOUSE_SIZE_M,
+                edge_length_m=HOUSE_EDGE_LENGTH_M,
                 address=addresses[number] if addresses else None,
             )
 
@@ -220,21 +241,27 @@ class PipelineEndToEndTestCase(unittest.TestCase):
             attribution="Testlärmkarte",
         ),)
 
-    def _building_next_to(self, street: Street, layer: str, name, size_m=None) -> Source:
-        north_m = DISTANCE_TO_STREET_M + (size_m / 2 if size_m else 0)
-        position = offset(*street.start, east_m=street.next_free_spot(), north_m=north_m)
-        self.world.add_building(layer, position, name=name, size_m=size_m)
-        return Source(layer, position)
+    def _facility_next_to(self, street: Street, layer: str, name: str | None, mapped_as: str) -> Source:
+        north_m = DISTANCE_TO_STREET_M
+        if mapped_as == AREA:
+            north_m += FACILITY_EDGE_LENGTH_M / 2   # from the nearest edge to the centre
+        centre = offset(*street.start, east_m=street.next_free_spot(), north_m=north_m)
+        return self._add_facility(layer, centre, name, mapped_as)
+
+    def _add_facility(self, layer: str, centre: tuple[float, float], name: str | None, mapped_as: str) -> Source:
+        edge_length_m = {AREA: FACILITY_EDGE_LENGTH_M, POINT: None}[mapped_as]
+        self.world.add_building(layer, centre, name=name, edge_length_m=edge_length_m)
+        return Source(layer, centre)
 
     def _add_unrelated_background(self):
         """
-        A tempo-50 street plus one source of every type, all far away from
-        each other and from the scenario streets. None of them may ever be
+        A tempo-50 street plus a zebra crossing and every type of facility (as
+        area and as point), all far away from each other and from the streets. None of them may ever be
         marked as potential. This also makes sure every GeoJSON layer exists.
         """
-        Street(self.world, BACKGROUND_ORIGIN, maxspeed="50", name="Hintergrundstraße")
+        Street(self.world, UNRELATED_STREET_WEST_END, maxspeed="50", name="Hintergrundstraße")
 
-        far_away = [offset(*BACKGROUND_ORIGIN, east_m=200 * i, north_m=500) for i in range(6)]
+        far_away = [offset(*UNRELATED_STREET_WEST_END, east_m=200 * i, north_m=500) for i in range(11)]
         self.world.add_zebra(far_away[0])
         self.background_sources = [Source("zebra", far_away[0])]
 
@@ -245,9 +272,9 @@ class PipelineEndToEndTestCase(unittest.TestCase):
             "playgrounds": None,
             "disability_facilities": "Lebenshilfe Werkstatt Test",
         }
-        for position, layer in zip(far_away[1:], BUILDING_CONFIGS):
-            self.world.add_building(layer, position, name=names[layer])
-            self.background_sources.append(Source(layer, position))
+        facilities = [(layer, mapped_as) for layer in BUILDING_CONFIGS for mapped_as in (AREA, POINT)]
+        for position, (layer, mapped_as) in zip(far_away[1:], facilities, strict=True):
+            self.background_sources.append(self._add_facility(layer, position, names[layer], mapped_as))
 
     # ------------------------------------------------------------------
     # When
@@ -339,11 +366,25 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         )
 
     def assert_marked_as_source(self, *sources: Source):
+        """
+        Exactly these zebra crossings and facilities (and no others) are marked
+        as potential source. Loud houses are not included, they have their own
+        layer (noise_buildings).
+        """
         for source in sources:
             self.assertIs(
                 self._exported(source)["properties"]["potential_candidate"], True,
                 f"{source} should be marked as potential source",
             )
+
+        unexpected = [
+            (layer, feature["geometry"])
+            for layer in ("zebra", *BUILDING_CONFIGS)
+            for feature in self.geojson[layer]["features"]
+            if feature["properties"]["potential_candidate"]
+            and not any(source.layer == layer and self._is_at(feature, source) for source in sources)
+        ]
+        self.assertEqual(unexpected, [], "Marked as potential source, but not expected")
 
     def assert_not_marked_as_source(self, *sources: Source):
         for source in sources:
@@ -360,10 +401,10 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         self.assertEqual(exported[street_id], expected)
 
     def _exported(self, source: Source) -> dict:
-        point = Point(source.position)
-        matches = [
-            f for f in self.geojson[source.layer]["features"]
-            if shape(f["geometry"]).distance(point) < COORD_TOLERANCE
-        ]
+        matches = [f for f in self.geojson[source.layer]["features"] if self._is_at(f, source)]
         self.assertEqual(len(matches), 1, f"Expected exactly one exported feature for {source}")
         return matches[0]
+
+    @staticmethod
+    def _is_at(feature: dict, source: Source) -> bool:
+        return shape(feature["geometry"]).distance(Point(source.position)) < COORD_TOLERANCE

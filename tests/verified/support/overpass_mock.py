@@ -96,13 +96,13 @@ class OverpassWorld:
         datatype: str,
         coord: tuple[float, float],
         name: str | None = None,
-        size_m: float | None = None,
+        edge_length_m: float | None = None,
     ) -> int:
         """
         Add a feature of the given building type (key of BUILDING_CONFIGS).
 
-        Without ``size_m`` the feature is a tagged node at ``coord``. With
-        ``size_m`` it is a closed way (square polygon centred on ``coord``)
+        Without ``edge_length_m`` the feature is a tagged node at ``coord``. With
+        ``edge_length_m`` it is a closed way (square polygon centred on ``coord``)
         followed by its untagged member nodes, as returned by
         ``out tags body; >; out skel qt;``.
         """
@@ -116,12 +116,12 @@ class OverpassWorld:
 
         elements = self._elements[datatype]
 
-        if size_m is None:
+        if edge_length_m is None:
             node = self._node(*coord, tags=tags)
             elements.append(node)
             return node["id"]
 
-        half = size_m / 2
+        half = edge_length_m / 2
         corners = [
             self._node(*offset(*coord, -half, -half)),
             self._node(*offset(*coord, half, -half)),
@@ -139,11 +139,11 @@ class OverpassWorld:
         return way_id
 
     def add_residential_building(
-        self, coord: tuple[float, float], size_m: float = 8.0, address: tuple[str, str] | None = None
+        self, coord: tuple[float, float], edge_length_m: float = 8.0, address: tuple[str, str] | None = None
     ) -> int:
         """A square house centred on ``coord``, as a way with inline geometry (``out geom``);
         ``address`` = (street, housenumber) mapped on the building."""
-        half = size_m / 2
+        half = edge_length_m / 2
         corners = [
             offset(*coord, -half, -half), offset(*coord, half, -half),
             offset(*coord, half, half), offset(*coord, -half, half),
