@@ -99,6 +99,9 @@ class BuildingRetrieval:
 
             # ---------------- Geometry ----------------
             if el["type"] == "node":
+                # Nodes without tags are only the corners of an outline
+                if not tags:
+                    continue
                 geom = Point(el["lon"], el["lat"])
 
             elif el["type"] == "way":

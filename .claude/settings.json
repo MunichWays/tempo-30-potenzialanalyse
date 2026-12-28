@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "ask": [
+      "Edit(/tests/verified/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.github/workflows/tests.yml)",
+      "Edit(/.github/workflows/verified-tests.yml)"
+    ]
+  }
+}

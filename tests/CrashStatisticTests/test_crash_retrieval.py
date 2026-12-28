@@ -10,7 +10,7 @@ from shapely.geometry import Polygon, box
 
 from DataRetrieval.CrashDataRetrieval import CrashDataRetrieval
 
-from tests.unfallatlas_mock import HEADER, UnfallatlasServerMock, build_zip, crash_row
+from tests.verified.support.unfallatlas_mock import HEADER, UnfallatlasServerMock, build_zip, crash_row
 
 REGION = box(11.0, 48.0, 11.2, 48.2)
 INSIDE = (11.1, 48.1)

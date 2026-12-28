@@ -1,0 +1,55 @@
+name: Verified tests
+
+# Fails when a pull request touches human-verified tests (or what protects them)
+# until a human sets the label "verified-change". See tests/verified/README.md.
+#
+# pull_request_target runs the version of this file on the default branch, so a
+# pull request cannot switch off its own check. Because of its write token this
+# workflow must never check out or run code of the pull request.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  pull-requests: write   # read the changed files, remove an outdated label
+
+jobs:
+  verified-tests-unchanged:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check protected files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          LABEL: verified-change
+          PROTECTED: ^(tests/verified/|\.claude/settings\.json$|\.github/workflows/(tests|verified-tests)\.yml$)
+        run: |
+          set -euo pipefail
+
+          # Renamed files count with their old and new path
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          changed=$(grep -E "$PROTECTED" <<< "$files" | sort -u || true)
+          if [ -z "$changed" ]; then
+            echo "No protected files changed."
+            exit 0
+          fi
+          echo "Protected files changed:"
+          echo "$changed"
+
+          labels=$(gh api --paginate "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          if grep -qxF "$LABEL" <<< "$labels"; then
+            if [ "$ACTION" != "synchronize" ]; then
+              echo "Confirmed with the label $LABEL."
+              exit 0
+            fi
+            # New commits were not part of what the human confirmed
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" > /dev/null
+            echo "::error::New commits were pushed: check the protected files again and set the label $LABEL again."
+            exit 1
+          fi
+          echo "::error::Human-verified tests or their protection changed. A human has to check this and set the label $LABEL."
+          exit 1
