@@ -13,9 +13,11 @@ folder may use them.
 |---|---|
 | `test_*.py` | rule and test code verified, see the note in each file |
 | Counter-checks | open |
-| `support/` | **not verified yet**, only protected against unnoticed changes |
+| `support/pipeline_scenario.py`, Given and When | verified: Marius, 2026-12-28 |
+| `support/pipeline_scenario.py`, Then | behaviour confirmed, line by line review in progress |
+| `support/overpass_mock.py`, `support/unfallatlas_mock.py` | **not verified yet**, only protected against unnoticed changes |
 
-Until `support/` is verified, the tests are only as reliable as the helpers
+Until all of `support/` is verified, the tests are only as reliable as the helpers
 they use.
 
 ## Rules
