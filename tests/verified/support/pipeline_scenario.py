@@ -356,14 +356,12 @@ class PipelineEndToEndTestCase(unittest.TestCase):
     # ------------------------------------------------------------------
     def assert_potential_streets_are(self, expected: dict[Street, str]):
         """Exactly these streets (and no others) are exported with these potential types."""
-        exported = {
-            f["properties"]["osm_id"]: f["properties"]["feature_type"]
-            for f in self.geojson["potential_streets"]["features"]
-        }
-        self.assertEqual(
-            exported,
-            {street.osm_id: potential for street, potential in expected.items()},
-        )
+        expected_by_id = {}
+        for street, potential in expected.items():
+            expected_by_id[street.osm_id] = potential
+
+        exported_by_id = self._exported_street_values("potential_streets", "feature_type")
+        self.assertEqual(exported_by_id, expected_by_id)
 
     def assert_marked_as_source(self, *sources: Source):
         """
@@ -377,13 +375,7 @@ class PipelineEndToEndTestCase(unittest.TestCase):
                 f"{source} should be marked as potential source",
             )
 
-        unexpected = [
-            (layer, feature["geometry"])
-            for layer in ("zebra", *BUILDING_CONFIGS)
-            for feature in self.geojson[layer]["features"]
-            if feature["properties"]["potential_candidate"]
-            and not any(source.layer == layer and self._is_at(feature, source) for source in sources)
-        ]
+        unexpected = self._marked_but_not_listed(sources)
         self.assertEqual(unexpected, [], "Marked as potential source, but not expected")
 
     def assert_not_marked_as_source(self, *sources: Source):
@@ -394,14 +386,39 @@ class PipelineEndToEndTestCase(unittest.TestCase):
             )
 
     def assert_speed_class(self, street_id: int, expected: str):
-        exported = {
-            f["properties"]["osm_id"]: f["properties"]["maxspeed_class"]
-            for f in self.geojson["streets_and_limit"]["features"]
-        }
-        self.assertEqual(exported[street_id], expected)
+        speed_class_by_id = self._exported_street_values("streets_and_limit", "maxspeed_class")
+        self.assertEqual(speed_class_by_id[street_id], expected)
+
+    def _exported_street_values(self, layer: str, property_name: str) -> dict[int, str]:
+        """One property of every street in the layer, by the OSM ID of the street."""
+        values = {}
+        for feature in self.geojson[layer]["features"]:
+            street = feature["properties"]
+            values[street["osm_id"]] = street[property_name]
+        return values
+
+    def _marked_but_not_listed(self, sources: tuple[Source, ...]) -> list[tuple[str, dict]]:
+        """Layer and geometry of every marked feature that is not one of ``sources``."""
+        unexpected = []
+        for layer in ("zebra", *BUILDING_CONFIGS):
+            for feature in self.geojson[layer]["features"]:
+                is_marked = feature["properties"]["potential_candidate"]
+                if is_marked and not self._is_listed(layer, feature, sources):
+                    unexpected.append((layer, feature["geometry"]))
+        return unexpected
+
+    def _is_listed(self, layer: str, feature: dict, sources: tuple[Source, ...]) -> bool:
+        for source in sources:
+            if source.layer == layer and self._is_at(feature, source):
+                return True
+        return False
 
     def _exported(self, source: Source) -> dict:
-        matches = [f for f in self.geojson[source.layer]["features"] if self._is_at(f, source)]
+        """The one exported feature at the position of the source."""
+        matches = []
+        for feature in self.geojson[source.layer]["features"]:
+            if self._is_at(feature, source):
+                matches.append(feature)
         self.assertEqual(len(matches), 1, f"Expected exactly one exported feature for {source}")
         return matches[0]
 
