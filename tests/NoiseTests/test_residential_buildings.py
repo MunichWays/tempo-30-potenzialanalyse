@@ -61,8 +61,9 @@ class ResidentialBuildingRetrievalTests(unittest.TestCase):
 
         buildings = ResidentialBuildingRetrieval.parse({"elements": [with_address, way(2, 11.31, 48.16, 12)]})
 
-        self.assertEqual(buildings[["street", "housenumber"]].values.tolist(),
-                         [["Lindwurmstraße", "12a"], [None, None]])
+        address = buildings[["street", "housenumber"]]
+        self.assertEqual(address.loc[0].tolist(), ["Lindwurmstraße", "12a"])
+        self.assertTrue(address.loc[1].isna().all())   # no address mapped
 
     def test_small_regions_are_queried_at_once(self):
         self.assertEqual(ResidentialBuildingRetrieval.tiles(box(11.25, 48.14, 11.41, 48.28)), [])
