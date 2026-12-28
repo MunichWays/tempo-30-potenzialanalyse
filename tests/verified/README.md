@@ -7,6 +7,17 @@ for what the pipeline has to do: if it fails, the code is wrong, not the test.
 well, because changing them changes what the tests check. Tests outside this
 folder may use them.
 
+## What is verified so far
+
+| Part | Status |
+|---|---|
+| `test_*.py` | rule and test code verified, see the note in each file |
+| Counter-checks | open |
+| `support/` | **not verified yet**, only protected against unnoticed changes |
+
+Until `support/` is verified, the tests are only as reliable as the helpers
+they use.
+
 ## Rules
 
 - Coding agents do not change, delete, skip or add anything here on their own.
@@ -22,15 +33,18 @@ folder may use them.
 2. **Code:** does the test build exactly this situation and check this result?
 3. **Counter-check:** does the test fail when the rule is removed from the code?
 
-Then move the test here and note rule, name and date in its docstring:
+Then move the test here and note name and date at the top of the file:
 
 ```python
-def test_loud_street_without_houses_gives_no_potential(self):
-    """
-    Rule: noise counts at residential buildings, not on the carriageway.
-    Verified: <name>, <YYYY-MM-DD>
-    """
+"""
+Noise potential, end to end.
+
+Verified: <name>, <YYYY-MM-DD>
+"""
 ```
+
+The note applies to every test in the file. If the counter-check is not done
+yet, the note says so. New end-to-end tests start in `tests/EndToEndTests/`.
 
 ## Protection
 
