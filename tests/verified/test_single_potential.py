@@ -107,8 +107,8 @@ class SinglePotentialTypeTests(PipelineEndToEndTestCase):
 
         self.assert_potential_streets_are({street: GAP_POTENTIAL})
         self.assert_speed_class(street.osm_id, "T50+")
-        self.assert_speed_class(tempo30_west, "T30-")
-        self.assert_speed_class(tempo30_east, "T30-")
+        self.assert_speed_class(tempo30_west.osm_id, "T30-")
+        self.assert_speed_class(tempo30_east.osm_id, "T30-")
 
     def test_two_schools_on_one_street_are_not_multifactor(self):
         street = self.a_tempo50_street()

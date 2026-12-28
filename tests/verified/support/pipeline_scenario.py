@@ -131,7 +131,10 @@ class Street:
     def next_free_spot(self) -> float:
         """Distance from the street start for the next source, so sources do not overlap."""
         self._sources_placed += 1
-        return DISTANCE_BETWEEN_OBJECTS_M * self._sources_placed
+        distance_m = DISTANCE_BETWEEN_OBJECTS_M * self._sources_placed
+        if distance_m > STREET_LENGTH_M:
+            raise ValueError(f"No space for object {self._sources_placed} on a street of {STREET_LENGTH_M} m")
+        return distance_m
 
 
 class PipelineEndToEndTestCase(unittest.TestCase):
@@ -166,14 +169,10 @@ class PipelineEndToEndTestCase(unittest.TestCase):
     def a_tempo50_street_between_tempo30_streets(self) -> tuple[Street, Street, Street]:
         """Tempo 30 - Tempo 50 - Tempo 30 in a straight line: a gap to close."""
         street = self.a_tempo50_street(name="Lückenstraße")
-        west = self.world.add_street(
-            [offset(*street.start, east_m=-STREET_LENGTH_M), street.start],
-            maxspeed="30", name="Tempo-30-Straße West",
-        )
-        east = self.world.add_street(
-            [street.end, offset(*street.end, east_m=STREET_LENGTH_M)],
-            maxspeed="30", name="Tempo-30-Straße Ost",
-        )
+        # The west part ends where the street starts, the east part starts where it ends
+        west_end_of_west_part = offset(*street.start, east_m=-STREET_LENGTH_M)
+        west = Street(self.world, west_end_of_west_part, maxspeed="30", name="Tempo-30-Straße West")
+        east = Street(self.world, street.end, maxspeed="30", name="Tempo-30-Straße Ost")
         return street, west, east
 
     def a_street_with_tempo30_during_school_hours(self) -> Street:
@@ -228,14 +227,17 @@ class PipelineEndToEndTestCase(unittest.TestCase):
             )
 
     def _noise_sources(self) -> tuple[NoiseSourceConfig, ...]:
+        """Write the noise bands of the scenario to a map file and describe it like a region does."""
         if not self._noise_bands:
             return ()
+        labels = []
+        areas = []
+        for level_db, area in self._noise_bands:
+            labels.append(f"{level_db:g}-{level_db + NOISE_BAND_WIDTH_DB:g}")   # e.g. "70-75"
+            areas.append(area)
+
         path = self.tmp_dir / "lden_contours.gpkg"
-        gpd.GeoDataFrame(
-            {"band": [f"{level:g}-{level + NOISE_BAND_WIDTH_DB:g}" for level, _ in self._noise_bands]},
-            geometry=[polygon for _, polygon in self._noise_bands],
-            crs="EPSG:4326",
-        ).to_file(path, driver="GPKG")
+        gpd.GeoDataFrame({"band": labels}, geometry=areas, crs="EPSG:4326").to_file(path, driver="GPKG")
         return (NoiseSourceConfig(
             indicator="lden", type="file", path=str(path), value_field="band",
             attribution="Testlärmkarte",
@@ -256,14 +258,15 @@ class PipelineEndToEndTestCase(unittest.TestCase):
     def _add_unrelated_background(self):
         """
         A tempo-50 street plus a zebra crossing and every type of facility (as
-        area and as point), all far away from each other and from the streets. None of them may ever be
-        marked as potential. This also makes sure every GeoJSON layer exists.
+        area and as point), all far away from each other and from the streets.
+        None of them may ever be marked as potential. This also makes sure
+        every GeoJSON layer exists.
         """
         Street(self.world, UNRELATED_STREET_WEST_END, maxspeed="50", name="Hintergrundstraße")
 
-        far_away = [offset(*UNRELATED_STREET_WEST_END, east_m=200 * i, north_m=500) for i in range(11)]
-        self.world.add_zebra(far_away[0])
-        self.background_sources = [Source("zebra", far_away[0])]
+        zebra_position = self._unrelated_spot(0)
+        self.world.add_zebra(zebra_position)
+        self.background_sources = [Source("zebra", zebra_position)]
 
         names = {
             "educational_buildings": "Grundschule am Test",
@@ -272,9 +275,15 @@ class PipelineEndToEndTestCase(unittest.TestCase):
             "playgrounds": None,
             "disability_facilities": "Lebenshilfe Werkstatt Test",
         }
-        facilities = [(layer, mapped_as) for layer in BUILDING_CONFIGS for mapped_as in (AREA, POINT)]
-        for position, (layer, mapped_as) in zip(far_away[1:], facilities, strict=True):
-            self.background_sources.append(self._add_facility(layer, position, names[layer], mapped_as))
+        for layer in BUILDING_CONFIGS:
+            for mapped_as in (AREA, POINT):
+                spot = self._unrelated_spot(len(self.background_sources))
+                facility = self._add_facility(layer, spot, names[layer], mapped_as)
+                self.background_sources.append(facility)
+
+    def _unrelated_spot(self, number: int) -> tuple[float, float]:
+        """Spots 500 m north of the unrelated street, one every 200 m."""
+        return offset(*UNRELATED_STREET_WEST_END, east_m=200 * number, north_m=500)
 
     # ------------------------------------------------------------------
     # When

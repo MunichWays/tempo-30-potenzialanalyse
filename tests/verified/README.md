@@ -13,7 +13,8 @@ folder may use them.
 |---|---|
 | `test_*.py` | rule and test code verified, see the note in each file |
 | Counter-checks | open |
-| `support/pipeline_scenario.py` | verified: Marius, 2026-12-28 |
+| `support/pipeline_scenario.py`, When and Then | verified: Marius, 2026-12-28 |
+| `support/pipeline_scenario.py`, Given | skimmed, **not checked in detail**: Marius, 2026-12-28 |
 | `support/overpass_mock.py`, `support/unfallatlas_mock.py` | **not verified yet**, only protected against unnoticed changes |
 
 Until all of `support/` is verified, the tests are only as reliable as the helpers
