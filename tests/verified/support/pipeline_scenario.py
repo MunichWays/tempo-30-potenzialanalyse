@@ -296,7 +296,8 @@ class PipelineEndToEndTestCase(unittest.TestCase):
         noise_sources = self._noise_sources()
         get_region = RegionStorage.get
         source_names = ("e2e_laermkarte",) if noise_sources else ()
-        expected_noise_layers = ["noise_lden"] if noise_sources else []
+        # Only noise bands are exported as a layer, rasters (GeoTIFF) are not
+        expected_noise_layers = ["noise_lden"] if self._noise_bands else []
 
         cwd = os.getcwd()
         os.chdir(self.tmp_dir)  # any accidental cache dir ends up in the temp dir
