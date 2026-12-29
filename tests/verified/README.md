@@ -12,13 +12,27 @@ folder may use them.
 | Part | Status |
 |---|---|
 | `test_*.py` | rule and test code verified, see the note in each file |
-| Counter-checks | open |
+| Counter-checks | done 2026-12-29, see below |
 | `support/pipeline_scenario.py`, When and Then | verified: Marius, 2026-12-28 |
 | `support/pipeline_scenario.py`, Given | skimmed, **not checked in detail**: Marius, 2026-12-28 |
 | `support/overpass_mock.py`, `support/unfallatlas_mock.py` | **not verified yet**, only protected against unnoticed changes |
 
 Until all of `support/` is verified, the tests are only as reliable as the helpers
 they use.
+
+### Counter-checks
+
+18 typical errors were built into copies of the code, one at a time (4 for
+noise, 14 for the rest):
+
+- 14 were found by the verified tests.
+- 2 were found only by unit tests: gaps of any length, zebra crossings on
+  tempo-30 streets.
+- 2 were found by no test: a gap with tempo 30 at only one end, zebra crossings
+  up to 50 m away.
+
+`tests/EndToEndTests/test_gap_and_zebra_limits.py` now finds the last two and
+the zebra crossings on tempo-30 streets. It is not verified yet.
 
 ## Rules
 
