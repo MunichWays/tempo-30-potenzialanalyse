@@ -1,8 +1,10 @@
 """
-Noise potential with the data format of München, end to end. Not verified by a human yet.
+Noise potential with the data format of München, end to end.
 
 The thresholds and the noise source definition are the real ones from config/.
 Only the two GeoTIFF files of the LfU are replaced by artificial ones.
+
+Verified: Marius, 2026-12-29
 """
 
 from dataclasses import replace
@@ -14,8 +16,8 @@ import shapely
 from NoiseSourceStorage import NoiseSourceStorage
 from RegionStorage import RegionStorage
 
-from tests.NoiseTests.raster_mock import write_geotiff
-from tests.verified.support.pipeline_scenario import (
+from .support.geotiff_mock import write_geotiff
+from .support.pipeline_scenario import (
     NOISE_BAND_EACH_SIDE_M,
     NOISE_POTENTIAL,
     PipelineEndToEndTestCase,

@@ -15,7 +15,7 @@ folder may use them.
 | Counter-checks | done 2026-12-29, see below |
 | `support/pipeline_scenario.py`, When and Then | verified: Marius, 2026-12-28 |
 | `support/pipeline_scenario.py`, Given | skimmed, **not checked in detail**: Marius, 2026-12-28 |
-| `support/overpass_mock.py`, `support/unfallatlas_mock.py` | **not verified yet**, only protected against unnoticed changes |
+| `support/overpass_mock.py`, `support/unfallatlas_mock.py`, `support/geotiff_mock.py` | **not verified yet**, only protected against unnoticed changes |
 
 Until all of `support/` is verified, the tests are only as reliable as the helpers
 they use.
@@ -33,6 +33,9 @@ noise, 14 for the rest):
 
 `tests/EndToEndTests/test_gap_and_zebra_limits.py` now finds the last two and
 the zebra crossings on tempo-30 streets. It is not verified yet.
+
+For the noise potential of München, 5 more errors were built in. The verified
+tests found all of them.
 
 ## Rules
 
