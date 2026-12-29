@@ -4,14 +4,12 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
-from PIL import Image
-from PIL.TiffImagePlugin import ImageFileDirectory_v2
 from shapely.geometry import box
 
 from Model.NoiseLayer import METRIC_CRS
 from Model.NoiseSourceConfig import NoiseSourceConfig
 
-NODATA = -9999.0
+from tests.verified.support.geotiff_mock import NODATA, write_geotiff
 
 # Region: a 1 km square (EPSG:25832) given to the retrieval in WGS84
 REGION_METRIC = box(690_000, 5_330_000, 691_000, 5_331_000)
@@ -32,22 +30,6 @@ def cell_centres(raster) -> tuple[np.ndarray, np.ndarray]:
     xs = raster.x0 + (np.arange(width) + 0.5) * raster.resolution_m
     ys = raster.y0 - (np.arange(height) + 0.5) * raster.resolution_m
     return np.meshgrid(xs, ys)
-
-
-def write_geotiff(path: Path, levels: np.ndarray, west: float, north: float, resolution: float = 10.0,
-                  epsg: int = 25832, pixel_is_point: bool = False) -> None:
-    """Float GeoTIFF with the georeference tags GDAL / ArcGIS write; NaN becomes the no-data value."""
-    tags = ImageFileDirectory_v2()
-    tags[33550] = (resolution, resolution, 0.0)
-    tags.tagtype[33550] = 12                         # DOUBLE
-    tags[33922] = (0.0, 0.0, 0.0, west, north, 0.0)
-    tags.tagtype[33922] = 12
-    tags[34735] = (1, 1, 0, 2, 1025, 0, 1, 2 if pixel_is_point else 1, 3072, 0, 1, epsg)
-    tags.tagtype[34735] = 3                          # SHORT
-    tags[42113] = str(int(NODATA))
-    tags.tagtype[42113] = 2                          # ASCII
-    data = np.where(np.isnan(levels), NODATA, levels).astype(np.float32)
-    Image.fromarray(data, mode="F").save(path, tiffinfo=tags)
 
 
 def write_noise_world(path: Path) -> Path:
