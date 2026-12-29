@@ -34,8 +34,15 @@ noise, 14 for the rest):
 `tests/EndToEndTests/test_gap_and_zebra_limits.py` now finds the last two and
 the zebra crossings on tempo-30 streets. It is not verified yet.
 
-For the noise potential of München, 5 more errors were built in. The verified
-tests found all of them.
+For the noise potential of München and the noise at facades, 5 and 3 more errors
+were built in. The verified tests found all of them.
+
+### Known gaps
+
+Two verified tests are expected failures, because the code does not do what they
+ask for yet: corner houses can be assigned to the wrong street, see
+`test_facade_noise.py`. When this is fixed, the tests report an unexpected
+success and a human removes the marker.
 
 ## Rules
 
