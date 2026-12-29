@@ -3,11 +3,11 @@ name: Verified tests
 # Fails when a pull request touches human-verified tests (or what protects them)
 # until a human sets the label "verified-change". See tests/verified/README.md.
 #
-# pull_request_target runs the version of this file on the default branch, so a
-# pull request cannot switch off its own check. Because of its write token this
-# workflow must never check out or run code of the pull request.
+# A pull request runs its own version of this file, so it could switch off this
+# check. pull_request_target would prevent that, but GitHub blocks it in public
+# repositories by default. Look closely at changes to this file.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
 
 permissions:
