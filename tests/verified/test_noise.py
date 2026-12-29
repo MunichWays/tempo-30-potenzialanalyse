@@ -1,7 +1,7 @@
 """
 Noise potential, end to end.
 
-Verified: Marius, 2026-12-28 (counter-check still open)
+Verified: Marius, 2026-12-28
 """
 
 from .support.pipeline_scenario import (
